@@ -7,6 +7,7 @@ import { getDatabaseStatus, type DatabaseStatus } from './database/mongoose';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { createAuthRouter, type AuthRouterDeps } from './modules/auth';
 import { createCustomersRouter, type CustomersRouterDeps } from './modules/customers';
+import { createInvoicesRouter, type InvoicesRouterDeps } from './modules/invoices';
 import {
   createCategoriesRouter,
   createProductsRouter,
@@ -17,6 +18,7 @@ export interface CreateAppOptions {
   auth?: AuthRouterDeps;
   products?: ProductsRouterDeps;
   customers?: CustomersRouterDeps;
+  invoices?: InvoicesRouterDeps;
   registerExtraRoutes?: (app: Express) => void;
   databaseStatusProvider?: () => DatabaseStatus;
   /**
@@ -100,6 +102,13 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
     allowedOriginsProvider: options.customers?.allowedOriginsProvider ?? allowedOriginsProvider,
   };
   application.use('/api/v1/customers', createCustomersRouter(customersDeps));
+
+  const invoicesDeps: InvoicesRouterDeps = {
+    ...options.invoices,
+    authRepo: options.invoices?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.invoices?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/invoices', createInvoicesRouter(invoicesDeps));
 
   if (options.registerExtraRoutes) {
     options.registerExtraRoutes(application);

@@ -1,13 +1,27 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
-import { useCustomerStore } from '../features/customers/store/useCustomerStore';
+import { invoicesApi } from '../features/billing/api/invoicesApi';
 import { INITIAL_CUSTOMERS } from '../features/customers/data/mockCustomers';
+import { useCustomerStore } from '../features/customers/store/useCustomerStore';
+import { productsApi } from '../features/products/api/productsApi';
 import { INITIAL_PRODUCTS } from '../features/products/data/mockProducts';
 import { useProductStore } from '../features/products/store/useProductStore';
+
+vi.mock('../features/billing/api/invoicesApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/billing/api/invoicesApi')>();
+  return {
+    ...actual,
+    invoicesApi: {
+      ...actual.invoicesApi,
+      createInvoice: vi.fn(),
+    },
+  };
+});
 
 vi.mock('../features/customers/api/customersApi', () => ({
   customersApi: {
@@ -93,6 +107,7 @@ const renderPos = () => {
 
 describe('New Billing (POS) Screen', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     resetAuthStoreForTests();
     useCustomerStore.getState().resetCustomers();
     useProductStore.getState().resetProducts();
@@ -162,7 +177,61 @@ describe('New Billing (POS) Screen', () => {
     expect(screen.getByText(/your cart is empty/i)).toBeInTheDocument();
   });
 
-  it('selects customer by search, applies discount/tax, validates checkout, and shows review modal', async () => {
+  it('selects customer, retries with same Idempotency-Key on error, persists invoice, refreshes stock, and starts new bill', async () => {
+    const createMock = vi.mocked(invoicesApi.createInvoice);
+    const listProductsMock = vi.mocked(productsApi.listProducts);
+
+    const conflictErr = new AxiosError('Conflict', '409', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: {
+        success: false,
+        error: {
+          code: 'INSUFFICIENT_STOCK',
+          message: 'Insufficient stock for Gold Drop Refined Oil 15 kg.',
+        },
+      },
+    });
+
+    createMock.mockRejectedValueOnce(conflictErr).mockResolvedValueOnce({
+      replayed: false,
+      invoice: {
+        id: 'inv-live-1',
+        invoiceNumber: 'INV-2627-0001',
+        customerId: 'cust-1',
+        customerCode: 'CUST-1001',
+        customerName: 'Ravi Stores',
+        customerPhone: '9876543210',
+        customerType: 'Wholesale',
+        invoiceDate: '2026-12-28T10:30:00.000Z',
+        items: [
+          {
+            productId: INITIAL_PRODUCTS[0].id,
+            productName: 'Gold Drop Refined Oil 15 kg',
+            sku: 'OIL-GD15',
+            unit: 'Tin',
+            quantity: 1,
+            unitPricePaise: 240000,
+            taxRatePercent: 5,
+            lineSubtotalPaise: 240000,
+            lineTaxPaise: 10000,
+          },
+        ],
+        subtotalPaise: 240000,
+        discountPaise: 40000,
+        taxPaise: 10000,
+        grandTotalPaise: 210000,
+        amountPaidPaise: 0,
+        balanceDuePaise: 210000,
+        paymentMethod: 'UPI',
+        paymentStatus: 'Pending',
+        invoiceStatus: 'Active',
+        createdBy: 'Suresh Kumar',
+      },
+    });
+
     const user = userEvent.setup();
     renderPos();
 
@@ -199,12 +268,119 @@ describe('New Billing (POS) Screen', () => {
 
     await user.click(screen.getByRole('button', { name: /^checkout$/i }));
     const dialog = screen.getByRole('dialog', { name: /bill review & checkout preview/i });
-    expect(within(dialog).getByText(/frontend preview only/i)).toBeInTheDocument();
     expect(within(dialog).getByText('Ravi Stores')).toBeInTheDocument();
     expect(within(dialog).getByText('UPI')).toBeInTheDocument();
     expect(within(dialog).getByText('₹2,100')).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole('button', { name: /back to bill/i }));
+    const callsBeforeSubmit = listProductsMock.mock.calls.length;
+
+    // First attempt fails with INSUFFICIENT_STOCK
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(/insufficient stock/i);
+    });
+    const firstKey = createMock.mock.calls[0][1];
+    expect(firstKey.length).toBeGreaterThanOrEqual(8);
+
+    // Retry must reuse the exact same Idempotency-Key
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByText(/invoice saved successfully/i)).toBeInTheDocument();
+    });
+    expect(createMock.mock.calls[1][1]).toBe(firstKey);
+    expect(within(dialog).getByRole('status')).toHaveTextContent('INV-2627-0001');
+
+    await waitFor(() => {
+      expect(listProductsMock.mock.calls.length).toBeGreaterThan(callsBeforeSubmit);
+    });
+
+    await user.click(within(dialog).getByRole('button', { name: /start new bill/i }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText(/your cart is empty/i)).toBeInTheDocument();
+  });
+
+  it('generates a new Idempotency-Key when checkout draft is edited after an error', async () => {
+    const createMock = vi.mocked(invoicesApi.createInvoice);
+    const conflictErr = new AxiosError('Conflict', '409', undefined, undefined, {
+      status: 409,
+      statusText: 'Conflict',
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: {
+        success: false,
+        error: {
+          code: 'INSUFFICIENT_STOCK',
+          message: 'Insufficient stock for Gold Drop Refined Oil 15 kg.',
+        },
+      },
+    });
+    createMock.mockRejectedValueOnce(conflictErr).mockResolvedValueOnce({
+      replayed: false,
+      invoice: {
+        id: 'inv-live-2',
+        invoiceNumber: 'INV-2627-0002',
+        customerId: 'WALK-IN',
+        customerCode: 'WALK-IN',
+        customerName: 'Walk-in Customer',
+        customerPhone: '—',
+        customerType: 'Walk-in',
+        invoiceDate: '2026-12-28T11:00:00.000Z',
+        items: [
+          {
+            productId: INITIAL_PRODUCTS[0].id,
+            productName: 'Gold Drop Refined Oil 15 kg',
+            sku: 'OIL-GD15',
+            unit: 'Tin',
+            quantity: 1,
+            unitPricePaise: 240000,
+            taxRatePercent: 5,
+            lineSubtotalPaise: 240000,
+            lineTaxPaise: 12000,
+          },
+        ],
+        subtotalPaise: 240000,
+        discountPaise: 10000,
+        taxPaise: 11500,
+        grandTotalPaise: 241500,
+        amountPaidPaise: 0,
+        balanceDuePaise: 241500,
+        paymentMethod: 'Cash',
+        paymentStatus: 'Pending',
+        invoiceStatus: 'Active',
+        createdBy: 'Suresh Kumar',
+      },
+    });
+
+    const user = userEvent.setup();
+    renderPos();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+    );
+    await user.click(screen.getByRole('button', { name: /^checkout$/i }));
+    let dialog = screen.getByRole('dialog', { name: /bill review & checkout preview/i });
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(/insufficient stock/i);
+    });
+    const firstKey = createMock.mock.calls[0][1];
+
+    // Go back and edit discount => must generate a fresh Idempotency-Key on next submit
+    await user.click(within(dialog).getByRole('button', { name: /back to bill/i }));
+    await user.type(screen.getByLabelText(/discount/i), '100');
+    await user.click(screen.getByRole('button', { name: /^checkout$/i }));
+    dialog = screen.getByRole('dialog', { name: /bill review & checkout preview/i });
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByText(/invoice saved successfully/i)).toBeInTheDocument();
+    });
+    const secondKey = createMock.mock.calls[1][1];
+    expect(secondKey).not.toBe(firstKey);
   });
 });

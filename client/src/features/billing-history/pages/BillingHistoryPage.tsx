@@ -1,19 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
+import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { extractApiError } from '../../../lib/apiClient';
+import { invoicesApi } from '../../billing/api/invoicesApi';
 import type { PaymentMethod } from '../../billing/types';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
-import {
-  applyEffectiveAccounting,
-  useInvoicePaymentStore,
-} from '../../payments/store/useInvoicePaymentStore';
 import { InvoiceDetailModal } from '../components/InvoiceDetailModal';
-import type { BillingHistoryInvoice, InvoiceStatus, PaymentStatus } from '../types';
-import {
-  computeBillingHistorySummary,
-  formatInvoiceDateTime,
-  toLocalDateKey,
-} from '../utils/billingHistoryUtils';
+import type {
+  BillingHistoryInvoice,
+  BillingHistorySummary,
+  InvoiceStatus,
+  PaymentStatus,
+} from '../types';
+import { formatInvoiceDateTime } from '../utils/billingHistoryUtils';
 
 const PAYMENT_STATUS_BADGE: Record<PaymentStatus, string> = {
   Paid: 'bg-success-container text-on-success-container',
@@ -27,14 +27,20 @@ const PAYMENT_STATUS_DOT: Record<PaymentStatus, string> = {
   Pending: 'bg-light-error',
 };
 
+const EMPTY_SUMMARY: BillingHistorySummary = {
+  totalCount: 0,
+  totalSalesPaise: 0,
+  paidCount: 0,
+  paidPercent: 0,
+  partialCount: 0,
+  partialPercent: 0,
+  pendingCount: 0,
+  pendingBalancePaise: 0,
+};
+
 export function BillingHistoryPage() {
-  const rawInvoices = useInvoicePaymentStore((s) => s.invoices);
-  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
-  const invoices = useMemo(
-    () => rawInvoices.map((inv) => applyEffectiveAccounting(inv, creditAdjustments)),
-    [rawInvoices, creditAdjustments],
-  );
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<'All' | PaymentStatus>('All');
@@ -43,35 +49,56 @@ export function BillingHistoryPage() {
   const [pageSize, setPageSize] = useState(5);
   const [currentPage, setCurrentPage] = useState(1);
 
+  const [invoices, setInvoices] = useState<BillingHistoryInvoice[]>([]);
+  const [summary, setSummary] = useState<BillingHistorySummary>(EMPTY_SUMMARY);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+
   const [selectedInvoice, setSelectedInvoice] = useState<BillingHistoryInvoice | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const summary = useMemo(
-    () => computeBillingHistorySummary(rawInvoices, creditAdjustments),
-    [rawInvoices, creditAdjustments],
-  );
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 150);
+    return () => window.clearTimeout(handle);
+  }, [searchQuery]);
 
-  const filteredInvoices = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return invoices.filter((inv) => {
-      if (paymentStatusFilter !== 'All' && inv.paymentStatus !== paymentStatusFilter) return false;
-      if (invoiceStatusFilter !== 'All' && inv.invoiceStatus !== invoiceStatusFilter) return false;
-      if (paymentMethodFilter !== 'All' && inv.paymentMethod !== paymentMethodFilter) return false;
-
-      const dateKey = toLocalDateKey(inv.invoiceDate);
-      if (fromDate && dateKey < fromDate) return false;
-      if (toDate && dateKey > toDate) return false;
-
-      if (!q) return true;
-      return (
-        inv.invoiceNumber.toLowerCase().includes(q) ||
-        inv.customerName.toLowerCase().includes(q) ||
-        inv.customerPhone.toLowerCase().includes(q)
-      );
-    });
+  const loadInvoices = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const response = await invoicesApi.listInvoices({
+        page: currentPage,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        paymentStatus: paymentStatusFilter === 'All' ? undefined : paymentStatusFilter,
+        invoiceStatus: invoiceStatusFilter === 'All' ? undefined : invoiceStatusFilter,
+        paymentMethod: paymentMethodFilter === 'All' ? undefined : paymentMethodFilter,
+        sortBy: 'invoiceDate',
+        sortOrder: 'desc',
+      });
+      setInvoices(response.items);
+      setSummary(response.summary);
+      setTotalItems(response.pagination.totalItems);
+      setTotalPages(response.pagination.totalPages);
+      if (currentPage > response.pagination.totalPages) {
+        setCurrentPage(response.pagination.totalPages);
+      }
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
+    } finally {
+      setIsLoading(false);
+    }
   }, [
-    invoices,
-    searchQuery,
+    currentPage,
+    pageSize,
+    debouncedSearch,
     fromDate,
     toDate,
     paymentStatusFilter,
@@ -79,12 +106,11 @@ export function BillingHistoryPage() {
     paymentMethodFilter,
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+  useEffect(() => {
+    void loadInvoices();
+  }, [loadInvoices, reloadToken]);
+
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedInvoices = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredInvoices.slice(start, start + pageSize);
-  }, [filteredInvoices, safePage, pageSize]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -96,6 +122,7 @@ export function BillingHistoryPage() {
 
   const handleClearFilters = () => {
     setSearchQuery('');
+    setDebouncedSearch('');
     setFromDate('');
     setToDate('');
     setPaymentStatusFilter('All');
@@ -120,7 +147,7 @@ export function BillingHistoryPage() {
         <PageContainer>
           <PageHeader
             title="Billing History"
-            subtitle="Review historical invoice snapshots, payment status, and print-friendly details"
+            subtitle="Review persisted invoice snapshots, payment status, and print-friendly details"
           />
 
           <div
@@ -131,11 +158,28 @@ export function BillingHistoryPage() {
               info
             </span>
             <span className="font-body text-body-sm">
-              <strong>Preview mock data:</strong> Invoices shown below are static sample snapshots
-              for UI preview only. They are not persisted in a database and are not linked to POS
-              checkout previews.
+              <strong>Live database ledger:</strong> Invoices listed below are persisted with
+              immutable snapshots. Payment collections and sales returns will synchronize live in
+              upcoming Phase 3 updates.
             </span>
           </div>
+
+          {loadError && (
+            <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div className="flex-1 min-w-[200px]">
+                <AlertBanner id="billing-history-error" variant="error">
+                  {loadError}
+                </AlertBanner>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReloadToken((n) => n + 1)}
+                className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
+              >
+                Retry
+              </button>
+            </div>
+          )}
 
           {/* 5 Summary KPI Cards matching Stitch billing_history layout */}
           <section
@@ -160,7 +204,7 @@ export function BillingHistoryPage() {
                 {summary.totalCount}
               </span>
               <span className="font-body text-body-sm text-light-on-surface-variant">
-                Active sample invoices
+                Active persisted invoices
               </span>
             </article>
 
@@ -288,7 +332,7 @@ export function BillingHistoryPage() {
                   </p>
                 </div>
                 <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-                  Showing {paginatedInvoices.length} of {filteredInvoices.length} invoices
+                  Showing {invoices.length} of {totalItems} invoices
                 </span>
               </div>
 
@@ -398,7 +442,11 @@ export function BillingHistoryPage() {
               </div>
             </div>
 
-            {paginatedInvoices.length === 0 ? (
+            {isLoading && invoices.length === 0 ? (
+              <div className="p-gutter-xl text-center font-body text-body-sm text-light-on-surface-variant">
+                Loading invoices...
+              </div>
+            ) : invoices.length === 0 ? (
               <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-xs">
                 <span
                   className="material-symbols-outlined text-[30px] text-light-outline"
@@ -410,7 +458,9 @@ export function BillingHistoryPage() {
                   No matching invoices
                 </span>
                 <span className="font-body text-body-sm text-light-on-surface-variant">
-                  Adjust your search query, date range, or status filters.
+                  {hasActiveFilters
+                    ? 'Adjust your search query, date range, or status filters.'
+                    : 'Invoices saved from New Billing (POS) will appear here.'}
                 </span>
               </div>
             ) : (
@@ -439,7 +489,7 @@ export function BillingHistoryPage() {
                           Balance Due
                         </th>
                         <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
-                          Method
+                          Initial Method
                         </th>
                         <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
                           Payment Status
@@ -453,7 +503,7 @@ export function BillingHistoryPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-light-outline-variant">
-                      {paginatedInvoices.map((invoice) => (
+                      {invoices.map((invoice) => (
                         <tr
                           key={invoice.id}
                           className="hover:bg-light-surface-container-low transition-colors duration-state-change"
@@ -551,7 +601,7 @@ export function BillingHistoryPage() {
 
                 {/* Mobile Card Layout */}
                 <div className="md:hidden divide-y divide-light-outline-variant">
-                  {paginatedInvoices.map((invoice) => (
+                  {invoices.map((invoice) => (
                     <article key={invoice.id} className="p-gutter-md flex flex-col gap-gutter-sm">
                       <div className="flex items-start justify-between gap-gutter-sm">
                         <div className="flex flex-col min-w-0">
@@ -586,7 +636,7 @@ export function BillingHistoryPage() {
                           </strong>
                         </span>
                         <span className="text-light-on-surface-variant">
-                          Method:{' '}
+                          Initial Method:{' '}
                           <strong className="text-light-on-surface">{invoice.paymentMethod}</strong>
                         </span>
                         <span className="text-light-on-surface-variant">
@@ -648,7 +698,7 @@ export function BillingHistoryPage() {
                 <div className="inline-flex items-center gap-1">
                   <button
                     type="button"
-                    disabled={safePage <= 1}
+                    disabled={safePage <= 1 || isLoading}
                     onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                     className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >
@@ -656,7 +706,7 @@ export function BillingHistoryPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={safePage >= totalPages}
+                    disabled={safePage >= totalPages || isLoading}
                     onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                     className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >

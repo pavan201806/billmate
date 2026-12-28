@@ -231,12 +231,17 @@ export function BillingCartPanel({
         aria-labelledby="payment-method-heading"
         className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md min-w-0"
       >
-        <h2
-          id="payment-method-heading"
-          className="font-headline text-headline-sm text-light-on-surface"
-        >
-          Payment Method
-        </h2>
+        <div className="flex flex-col gap-0.5">
+          <h2
+            id="payment-method-heading"
+            className="font-headline text-headline-sm text-light-on-surface"
+          >
+            Payment Method
+          </h2>
+          <span className="font-body text-label-sm text-light-on-surface-variant">
+            Preferred method saved on the invoice; payment is collected separately.
+          </span>
+        </div>
 
         <div
           className="grid grid-cols-2 gap-gutter-xs"

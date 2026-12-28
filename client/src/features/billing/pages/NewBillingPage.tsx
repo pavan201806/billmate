@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
-import { BillingCartPanel } from '../components/BillingCartPanel';
-import { CheckoutPreviewModal } from '../components/CheckoutPreviewModal';
-import { CustomerSelectorCard } from '../components/CustomerSelectorCard';
-import { ProductBrowserCard } from '../components/ProductBrowserCard';
+import { extractApiError } from '../../../lib/apiClient';
+import type { BillingHistoryInvoice } from '../../billing-history/types';
 import { WALK_IN_CUSTOMER } from '../../customers/data/mockCustomers';
 import { useCustomerStore } from '../../customers/store/useCustomerStore';
 import { toPosCustomer } from '../../customers/types';
 import { useProductStore } from '../../products/store/useProductStore';
+import { generateIdempotencyKey, invoicesApi } from '../api/invoicesApi';
+import { BillingCartPanel } from '../components/BillingCartPanel';
+import { CheckoutPreviewModal } from '../components/CheckoutPreviewModal';
+import { CustomerSelectorCard } from '../components/CustomerSelectorCard';
+import { ProductBrowserCard } from '../components/ProductBrowserCard';
 import type { CartItem, PaymentMethod, PosProduct } from '../types';
 import {
   calculateBillTotals,
@@ -73,6 +76,20 @@ export function NewBillingPage() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 
+  // Invoice persistence state (Task 4) — keep Idempotency-Key stable across retries.
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [createdInvoice, setCreatedInvoice] = useState<BillingHistoryInvoice | null>(null);
+  const [wasReplayed, setWasReplayed] = useState(false);
+
+  const resetIdempotencyDraft = () => {
+    idempotencyKeyRef.current = null;
+    setSubmitError(null);
+    setCreatedInvoice(null);
+    setWasReplayed(false);
+  };
+
   const parsedDiscountPaise = useMemo(() => parseRupeesToPaise(discountInput), [discountInput]);
 
   const totals = useMemo(
@@ -93,6 +110,7 @@ export function NewBillingPage() {
   const handleAddProduct = (product: PosProduct) => {
     if (product.availableStock <= 0) return;
     setCheckoutError(null);
+    resetIdempotencyDraft();
     setCartItems((prev) => {
       const existing = prev.find((item) => item.product.id === product.id);
       if (!existing) {
@@ -109,6 +127,7 @@ export function NewBillingPage() {
 
   const handleUpdateQuantity = (productId: string, nextQty: number) => {
     setCheckoutError(null);
+    resetIdempotencyDraft();
     if (nextQty <= 0) {
       setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
       return;
@@ -124,6 +143,7 @@ export function NewBillingPage() {
 
   const handleRemoveItem = (productId: string) => {
     setCheckoutError(null);
+    resetIdempotencyDraft();
     setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
   };
 
@@ -132,6 +152,17 @@ export function NewBillingPage() {
     setDiscountInput('');
     setCheckoutError(null);
     setIsPreviewOpen(false);
+    resetIdempotencyDraft();
+  };
+
+  const handleStartNewBill = () => {
+    setSelectedCustomerId(WALK_IN_CUSTOMER.id);
+    setCartItems([]);
+    setDiscountInput('');
+    setPaymentMethod('Cash');
+    setCheckoutError(null);
+    setIsPreviewOpen(false);
+    resetIdempotencyDraft();
   };
 
   const handleCheckout = () => {
@@ -150,7 +181,51 @@ export function NewBillingPage() {
       return;
     }
     setCheckoutError(null);
+    setSubmitError(null);
+    setCreatedInvoice(null);
+    setWasReplayed(false);
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
+    }
     setIsPreviewOpen(true);
+  };
+
+  const handleConfirmCheckout = async () => {
+    if (!paymentMethod || isSubmitting || createdInvoice) return;
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
+    }
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const result = await invoicesApi.createInvoice(
+        {
+          customerId: selectedCustomer.id === WALK_IN_CUSTOMER.id ? null : selectedCustomer.id,
+          items: cartItems.map((item) => ({
+            productId: item.product.id,
+            quantity: item.quantity,
+          })),
+          discountPaise: parsedDiscountPaise ?? 0,
+          paymentMethod,
+        },
+        idempotencyKeyRef.current,
+      );
+      setCreatedInvoice(result.invoice);
+      setWasReplayed(result.replayed);
+      void fetchProducts({
+        status: 'ACTIVE',
+        page: 1,
+        limit: 100,
+        sortBy: 'name',
+        sortOrder: 'asc',
+      });
+    } catch (err) {
+      const parsed = extractApiError(err);
+      setSubmitError(parsed.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const scrollToCart = () => {
@@ -161,15 +236,15 @@ export function NewBillingPage() {
     <PageContainer>
       <PageHeader
         title="New Billing (POS)"
-        subtitle="Select customer, browse products, and review the draft bill before saving"
+        subtitle="Select customer, browse products, and save invoices directly to the ledger"
         actions={
           <span className="px-3 py-1 rounded-full bg-light-primary-tint text-light-on-primary-tint font-label text-label-sm whitespace-nowrap">
-            Draft Preview — Not Saved
+            Live Inventory &amp; Invoicing
           </span>
         }
       />
 
-      {/* Explicit client-side preview notice */}
+      {/* Accurate persistence note */}
       <div
         role="note"
         className="px-gutter-md py-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-center gap-gutter-sm"
@@ -178,8 +253,8 @@ export function NewBillingPage() {
           info
         </span>
         <span className="font-body text-body-sm">
-          <strong>Preview notice:</strong> Product catalog and customers load from the database.
-          Checkout displays a review modal only and does not persist invoices or deduct stock yet.
+          <strong>Live billing:</strong> Products, customers, and confirmed invoices persist in the
+          database with atomic stock deduction. Payment collections are recorded separately.
         </span>
       </div>
 
@@ -190,7 +265,10 @@ export function NewBillingPage() {
             customers={selectableCustomers}
             walkInCustomer={WALK_IN_CUSTOMER}
             selectedCustomer={selectedCustomer}
-            onSelectCustomer={(customer) => setSelectedCustomerId(customer.id)}
+            onSelectCustomer={(customer) => {
+              setSelectedCustomerId(customer.id);
+              resetIdempotencyDraft();
+            }}
           />
           <ProductBrowserCard
             products={activeProducts}
@@ -224,10 +302,14 @@ export function NewBillingPage() {
             onUpdateQuantity={handleUpdateQuantity}
             onRemoveItem={handleRemoveItem}
             onClearCart={handleClearCart}
-            onDiscountChange={setDiscountInput}
+            onDiscountChange={(value) => {
+              setDiscountInput(value);
+              resetIdempotencyDraft();
+            }}
             onSelectPaymentMethod={(method) => {
               setPaymentMethod(method);
               setCheckoutError(null);
+              resetIdempotencyDraft();
             }}
             onCheckout={handleCheckout}
           />
@@ -263,7 +345,21 @@ export function NewBillingPage() {
           items={cartItems}
           totals={totals}
           paymentMethod={paymentMethod}
-          onClose={() => setIsPreviewOpen(false)}
+          isSubmitting={isSubmitting}
+          submitError={submitError}
+          createdInvoice={createdInvoice}
+          replayed={wasReplayed}
+          onConfirmCheckout={() => {
+            void handleConfirmCheckout();
+          }}
+          onNewBill={handleStartNewBill}
+          onClose={() => {
+            if (createdInvoice) {
+              handleStartNewBill();
+            } else {
+              setIsPreviewOpen(false);
+            }
+          }}
         />
       )}
     </PageContainer>

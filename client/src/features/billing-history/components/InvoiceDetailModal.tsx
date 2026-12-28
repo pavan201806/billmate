@@ -95,7 +95,7 @@ export function InvoiceDetailModal({ invoice, onClose }: InvoiceDetailModalProps
           </button>
         </div>
 
-        {/* Preview Notice */}
+        {/* Snapshot Notice */}
         <div
           role="note"
           className="p-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-start gap-gutter-xs print:hidden"
@@ -107,8 +107,8 @@ export function InvoiceDetailModal({ invoice, onClose }: InvoiceDetailModalProps
             info
           </span>
           <span className="font-body text-body-sm">
-            <strong>Preview mock invoice:</strong> Historical snapshot shown for UI preview only.
-            Not persisted in the database.
+            <strong>Immutable invoice snapshot:</strong> Customer details, product names, and unit
+            prices are preserved as billed and remain unaffected by later catalog or customer edits.
           </span>
         </div>
 
@@ -193,7 +193,7 @@ export function InvoiceDetailModal({ invoice, onClose }: InvoiceDetailModalProps
               Payment Summary
             </span>
             <div className="flex items-center justify-between font-body text-body-sm">
-              <span className="text-light-on-surface-variant">Method</span>
+              <span className="text-light-on-surface-variant">Preferred Method</span>
               <span className="font-label text-label-md text-light-on-surface">
                 {invoice.paymentMethod}
               </span>

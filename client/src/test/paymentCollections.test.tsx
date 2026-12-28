@@ -1,11 +1,44 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
-import { useInvoicePaymentStore } from '../features/payments/store/useInvoicePaymentStore';
+import { computeBillingHistorySummary } from '../features/billing-history/utils/billingHistoryUtils';
+import {
+  applyEffectiveAccounting,
+  useInvoicePaymentStore,
+} from '../features/payments/store/useInvoicePaymentStore';
 import type { PermissionCode } from '../types/auth';
+
+// PaymentCollectionsPage stays mock-backed until Phase 3 Task 5; stub invoicesApi so
+// navigating to the live API-backed BillingHistoryPage reflects store updates in this test.
+vi.mock('../features/billing/api/invoicesApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/billing/api/invoicesApi')>();
+  return {
+    ...actual,
+    invoicesApi: {
+      ...actual.invoicesApi,
+      listInvoices: vi.fn(async (query) => {
+        const { invoices, creditAdjustments } = useInvoicePaymentStore.getState();
+        const effective = invoices.map((inv) => applyEffectiveAccounting(inv, creditAdjustments));
+        const page = query?.page ?? 1;
+        const limit = query?.limit ?? 5;
+        const start = (page - 1) * limit;
+        return {
+          items: effective.slice(start, start + limit),
+          pagination: {
+            page,
+            limit,
+            totalItems: effective.length,
+            totalPages: Math.max(1, Math.ceil(effective.length / limit)),
+          },
+          summary: computeBillingHistorySummary(invoices, creditAdjustments),
+        };
+      }),
+    },
+  };
+});
 
 const renderAt = (path: string, permissions: PermissionCode[] = ['app:full_access']) => {
   useAuthStore.setState({
@@ -182,7 +215,9 @@ describe('Payment Collections UI, Store & Billing History Sync', () => {
     // Navigate to Billing History -> INV-SAMPLE-1082 is NOW "Paid" and snapshot preserved!
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
     await user.click(within(sidebar).getByRole('link', { name: /billing history/i }));
-    expect(screen.getByTestId('kpi-paid-invoices')).toHaveTextContent('3');
+    await waitFor(() => {
+      expect(screen.getByTestId('kpi-paid-invoices')).toHaveTextContent('3');
+    });
     const historyRow = within(screen.getByRole('table'))
       .getByText('INV-SAMPLE-1082')
       .closest('tr')!;
