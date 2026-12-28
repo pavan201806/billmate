@@ -68,9 +68,7 @@ describe('Authentication Screens & Protected Routing', () => {
       permissions: ['app:full_access'],
     });
     renderAt('/login');
-    expect(
-      screen.getByRole('heading', { name: /signed in as rajesh sharma/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /business dashboard/i })).toBeInTheDocument();
   });
 
   it('validates login fields, reveals business code on 409, toggles password visibility, and logs in', async () => {
@@ -123,9 +121,7 @@ describe('Authentication Screens & Protected Routing', () => {
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: /signed in as rajesh sharma/i }),
-      ).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: /business dashboard/i })).toBeInTheDocument();
     });
     expect(loginSpy).toHaveBeenLastCalledWith({
       identifier: 'rajesh.owner',
