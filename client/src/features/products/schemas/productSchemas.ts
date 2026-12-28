@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { parseRupeesToPaise } from '../../billing/utils/billingCalculations';
-import { PRODUCT_CATEGORIES } from '../data/mockProducts';
 
 const nonNegativeRupeeSchema = z
   .string()
@@ -28,9 +27,8 @@ const baseProductFields = {
     .max(32, 'SKU must not exceed 32 characters.')
     .regex(/^[A-Z0-9._-]+$/, 'SKU can contain letters, numbers, dots, underscores, or hyphens.'),
   barcode: z.string().trim().max(40, 'Barcode is too long.').optional(),
-  category: z.enum(PRODUCT_CATEGORIES as [string, ...string[]], {
-    message: 'Select a valid category.',
-  }),
+  category: z.string().trim().min(1, 'Select a valid category.').max(60),
+  categoryId: z.string().trim().optional(),
   description: z.string().trim().max(300, 'Description cannot exceed 300 characters.').optional(),
   purchasePrice: nonNegativeRupeeSchema,
   sellingPrice: nonNegativeRupeeSchema,
@@ -71,3 +69,11 @@ export const editProductFormSchema = z
     ...baseProductFields,
   })
   .superRefine(refineSellingVsPurchase);
+
+export const categoryFormSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, 'Category name must be at least 2 characters.')
+    .max(60, 'Category name cannot exceed 60 characters.'),
+});

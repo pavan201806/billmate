@@ -1,15 +1,23 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatPaiseToINR, getStockStatus } from '../../billing/utils/billingCalculations';
 import { ArchiveProductModal } from '../components/ArchiveProductModal';
+import { ManageCategoriesModal } from '../components/ManageCategoriesModal';
 import { ProductDetailModal } from '../components/ProductDetailModal';
 import { ProductFormModal } from '../components/ProductFormModal';
-import { PRODUCT_CATEGORIES } from '../data/mockProducts';
 import { useProductStore } from '../store/useProductStore';
-import type { CreateProductInput, Product, StockStatus, UpdateProductInput } from '../types';
+import type {
+  CreateProductInput,
+  Product,
+  ProductListQuery,
+  ProductSortField,
+  ProductStockStatusFilter,
+  StockStatus,
+  UpdateProductInput,
+} from '../types';
 
 type SortOption =
   'name-asc' | 'name-desc' | 'stock-asc' | 'stock-desc' | 'price-asc' | 'price-desc';
@@ -20,15 +28,51 @@ const STOCK_BADGE_CLASSES: Record<StockStatus, string> = {
   'Out of Stock': 'bg-light-error-container text-light-on-error-container',
 };
 
+const STOCK_FILTER_MAP: Record<StockStatus, ProductStockStatusFilter> = {
+  'In Stock': 'IN_STOCK',
+  'Low Stock': 'LOW_STOCK',
+  'Out of Stock': 'OUT_OF_STOCK',
+};
+
+const STATUS_FILTER_MAP = {
+  Active: 'ACTIVE',
+  Inactive: 'INACTIVE',
+  All: 'ALL',
+} as const;
+
+const parseSortOption = (
+  sort: SortOption,
+): { sortBy: ProductSortField; sortOrder: 'asc' | 'desc' } => {
+  const [field, order] = sort.split('-') as [ProductSortField, 'asc' | 'desc'];
+  return { sortBy: field, sortOrder: order };
+};
+
 export function ProductsInventoryPage() {
   const products = useProductStore((s) => s.products);
-  const addProduct = useProductStore((s) => s.addProduct);
-  const updateProduct = useProductStore((s) => s.updateProduct);
-  const setProductStatus = useProductStore((s) => s.setProductStatus);
+  const categories = useProductStore((s) => s.categories);
+  const pagination = useProductStore((s) => s.pagination);
+  const summary = useProductStore((s) => s.summary);
+  const isLoading = useProductStore((s) => s.isLoading);
+  const isCategoriesLoading = useProductStore((s) => s.isCategoriesLoading);
+  const isMutating = useProductStore((s) => s.isMutating);
+  const error = useProductStore((s) => s.error);
+
+  const fetchCategories = useProductStore((s) => s.fetchCategories);
+  const createCategory = useProductStore((s) => s.createCategory);
+  const updateCategory = useProductStore((s) => s.updateCategory);
+  const setCategoryStatus = useProductStore((s) => s.setCategoryStatus);
+  const deleteCategory = useProductStore((s) => s.deleteCategory);
+
+  const fetchProducts = useProductStore((s) => s.fetchProducts);
+  const createProductApi = useProductStore((s) => s.createProductApi);
+  const updateProductApi = useProductStore((s) => s.updateProductApi);
+  const setProductStatusApi = useProductStore((s) => s.setProductStatusApi);
+
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canManageProducts = hasPermission('inventory:manage_products');
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [stockFilter, setStockFilter] = useState<'All' | StockStatus>('All');
   const [statusFilter, setStatusFilter] = useState<'Active' | 'Inactive' | 'All'>('Active');
@@ -39,66 +83,44 @@ export function ProductsInventoryPage() {
   const [formState, setFormState] = useState<{ mode: 'add' | 'edit'; product?: Product } | null>(
     null,
   );
+  const [isCategoriesModalOpen, setIsCategoriesModalOpen] = useState(false);
   const [viewingProduct, setViewingProduct] = useState<Product | null>(null);
   const [archivingProduct, setArchivingProduct] = useState<Product | null>(null);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
-  // KPI counts reflect active inventory catalogue
-  const summary = useMemo(() => {
-    const active = products.filter((p) => p.status === 'Active');
-    const inactiveCount = products.length - active.length;
-    let inStock = 0;
-    let lowStock = 0;
-    let outOfStock = 0;
-    for (const p of active) {
-      const status = getStockStatus(p);
-      if (status === 'In Stock') inStock += 1;
-      else if (status === 'Low Stock') lowStock += 1;
-      else outOfStock += 1;
-    }
-    return { total: active.length, inStock, lowStock, outOfStock, inactiveCount };
-  }, [products]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
-  const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = products.filter((product) => {
-      if (statusFilter !== 'All' && product.status !== statusFilter) return false;
-      if (categoryFilter !== 'All' && product.category !== categoryFilter) return false;
-      if (stockFilter !== 'All' && getStockStatus(product) !== stockFilter) return false;
-      if (!q) return true;
-      return (
-        product.name.toLowerCase().includes(q) ||
-        product.sku.toLowerCase().includes(q) ||
-        (product.barcode?.toLowerCase().includes(q) ?? false)
-      );
-    });
+  const currentQuery = useMemo<ProductListQuery>(() => {
+    const { sortBy: field, sortOrder } = parseSortOption(sortBy);
+    return {
+      page: currentPage,
+      limit: pageSize,
+      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      ...(categoryFilter !== 'All' ? { categoryId: categoryFilter } : {}),
+      ...(stockFilter !== 'All' ? { stockStatus: STOCK_FILTER_MAP[stockFilter] } : {}),
+      status: STATUS_FILTER_MAP[statusFilter],
+      sortBy: field,
+      sortOrder,
+    };
+  }, [currentPage, pageSize, debouncedSearch, categoryFilter, stockFilter, statusFilter, sortBy]);
 
-    return [...list].sort((a, b) => {
-      switch (sortBy) {
-        case 'name-asc':
-          return a.name.localeCompare(b.name);
-        case 'name-desc':
-          return b.name.localeCompare(a.name);
-        case 'stock-asc':
-          return a.availableStock - b.availableStock;
-        case 'stock-desc':
-          return b.availableStock - a.availableStock;
-        case 'price-asc':
-          return a.sellingPricePaise - b.sellingPricePaise;
-        case 'price-desc':
-          return b.sellingPricePaise - a.sellingPricePaise;
-        default:
-          return 0;
-      }
-    });
-  }, [products, searchQuery, categoryFilter, stockFilter, statusFilter, sortBy]);
+  useEffect(() => {
+    void fetchCategories('ALL');
+  }, [fetchCategories]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
-  const safePage = Math.min(currentPage, totalPages);
-  const paginatedProducts = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredProducts.slice(start, start + pageSize);
-  }, [filteredProducts, safePage, pageSize]);
+  useEffect(() => {
+    void fetchProducts(currentQuery);
+  }, [fetchProducts, currentQuery]);
+
+  const reloadAll = useCallback(async () => {
+    await Promise.all([fetchCategories('ALL'), fetchProducts(currentQuery)]);
+  }, [fetchCategories, fetchProducts, currentQuery]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -109,6 +131,7 @@ export function ProductsInventoryPage() {
 
   const handleClearFilters = () => {
     setSearchQuery('');
+    setDebouncedSearch('');
     setCategoryFilter('All');
     setStockFilter('All');
     setStatusFilter('Active');
@@ -116,77 +139,112 @@ export function ProductsInventoryPage() {
     setCurrentPage(1);
   };
 
-  const handleAddSubmit = (input: CreateProductInput) => {
-    const res = addProduct(input);
+  const handleAddSubmit = async (input: CreateProductInput) => {
+    const res = await createProductApi(input);
     if (res.ok && res.product) {
       setFeedbackMessage(`Added "${res.product.name}" (${res.product.sku}) to the catalog.`);
+      await reloadAll();
     }
     return res;
   };
 
-  const handleEditSubmit = (id: string, input: UpdateProductInput) => {
-    const res = updateProduct(id, input);
+  const handleEditSubmit = async (id: string, input: UpdateProductInput) => {
+    const res = await updateProductApi(id, input);
     if (res.ok && res.product) {
       setFeedbackMessage(`Updated "${res.product.name}" (${res.product.sku}).`);
+      await reloadAll();
     }
     return res;
   };
 
-  const handleConfirmArchive = (product: Product) => {
+  const handleConfirmArchive = async (product: Product) => {
+    setArchiveError(null);
     const nextStatus = product.status === 'Active' ? 'Inactive' : 'Active';
-    const res = setProductStatus(product.id, nextStatus);
-    if (res.ok) {
-      setFeedbackMessage(
-        nextStatus === 'Inactive'
-          ? `Archived "${product.name}". It is now hidden from POS selection.`
-          : `Restored "${product.name}". It is now active on POS.`,
-      );
+    const res = await setProductStatusApi(product.id, nextStatus);
+    if (!res.ok) {
+      setArchiveError(res.error ?? 'Could not update product status.');
+      return;
     }
+    setFeedbackMessage(
+      nextStatus === 'Inactive'
+        ? `Archived "${product.name}". It is now hidden from POS selection.`
+        : `Restored "${product.name}". It is now active on POS.`,
+    );
     setArchivingProduct(null);
+    await reloadAll();
   };
+
+  const handleCategoryUpdate = async (id: string, name: string) => {
+    const res = await updateCategory(id, name);
+    if (res.ok) {
+      await fetchProducts(currentQuery);
+    }
+    return res;
+  };
+
+  const totalPages = Math.max(1, pagination.totalPages);
+  const safePage = Math.min(currentPage, totalPages);
 
   return (
     <PageContainer>
       <PageHeader
         title="Products & Inventory"
-        subtitle="Manage catalog SKUs, pricing, GST rates, thresholds, and stock health"
+        subtitle="Manage catalog SKUs, categories, pricing, GST rates, thresholds, and stock health"
         actions={
           canManageProducts ? (
-            <button
-              type="button"
-              onClick={() => {
-                setFeedbackMessage(null);
-                setFormState({ mode: 'add' });
-              }}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                add
-              </span>
-              <span>Add Product</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-gutter-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackMessage(null);
+                  setIsCategoriesModalOpen(true);
+                }}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  category
+                </span>
+                <span>Manage Categories</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedbackMessage(null);
+                  setFormState({ mode: 'add' });
+                }}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  add
+                </span>
+                <span>Add Product</span>
+              </button>
+            </div>
           ) : undefined
         }
       />
-
-      <div
-        role="note"
-        className="px-gutter-md py-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-center gap-gutter-sm"
-      >
-        <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
-          info
-        </span>
-        <span className="font-body text-body-sm">
-          <strong>Client-side catalog preview:</strong> Changes update the shared local product
-          store and sync immediately with New Billing (POS). Database persistence is not connected
-          yet.
-        </span>
-      </div>
 
       {feedbackMessage && (
         <AlertBanner id="products-feedback" variant="success">
           {feedbackMessage}
         </AlertBanner>
+      )}
+
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[240px]">
+            <AlertBanner id="products-load-error" variant="error">
+              {error}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => void reloadAll()}
+            className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-primary hover:bg-light-primary-tint font-label text-label-md whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       {/* KPI Summary Row */}
@@ -303,7 +361,7 @@ export function ProductsInventoryPage() {
               </p>
             </div>
             <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-              Showing {paginatedProducts.length} of {filteredProducts.length} products
+              Showing {products.length} of {pagination.totalItems} products
             </span>
           </div>
 
@@ -339,9 +397,9 @@ export function ProductsInventoryPage() {
               className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
             >
               <option value="All">All Categories</option>
-              {PRODUCT_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat}
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.isActive ? cat.name : `${cat.name} (Inactive)`}
                 </option>
               ))}
             </select>
@@ -378,7 +436,10 @@ export function ProductsInventoryPage() {
             <select
               aria-label="Sort products"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              onChange={(e) => {
+                setSortBy(e.target.value as SortOption);
+                setCurrentPage(1);
+              }}
               className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
             >
               <option value="name-asc">Name: A–Z</option>
@@ -406,8 +467,12 @@ export function ProductsInventoryPage() {
           )}
         </div>
 
-        {/* Empty State */}
-        {paginatedProducts.length === 0 ? (
+        {/* Loading / Empty / Table */}
+        {isLoading ? (
+          <div className="p-gutter-xl text-center font-body text-body-sm text-light-on-surface-variant">
+            Loading products...
+          </div>
+        ) : products.length === 0 ? (
           <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-xs">
             <span
               className="material-symbols-outlined text-[30px] text-light-outline"
@@ -462,7 +527,7 @@ export function ProductsInventoryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant">
-                  {paginatedProducts.map((product) => {
+                  {products.map((product) => {
                     const stockStatus = getStockStatus(product);
                     return (
                       <tr
@@ -541,7 +606,10 @@ export function ProductsInventoryPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => setArchivingProduct(product)}
+                                  onClick={() => {
+                                    setArchiveError(null);
+                                    setArchivingProduct(product);
+                                  }}
                                   aria-label={`${product.status === 'Active' ? 'Archive' : 'Restore'} ${product.name}`}
                                   className={`px-2 py-1 rounded font-label text-label-sm ${
                                     product.status === 'Active'
@@ -564,7 +632,7 @@ export function ProductsInventoryPage() {
 
             {/* Mobile Card Layout */}
             <div className="md:hidden divide-y divide-light-outline-variant">
-              {paginatedProducts.map((product) => {
+              {products.map((product) => {
                 const stockStatus = getStockStatus(product);
                 return (
                   <article key={product.id} className="p-gutter-md flex flex-col gap-gutter-sm">
@@ -630,7 +698,10 @@ export function ProductsInventoryPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setArchivingProduct(product)}
+                            onClick={() => {
+                              setArchiveError(null);
+                              setArchivingProduct(product);
+                            }}
                             className={`px-3 py-1.5 rounded border border-light-outline-variant font-label text-label-sm ${
                               product.status === 'Active'
                                 ? 'bg-light-error-container text-light-on-error-container'
@@ -680,7 +751,7 @@ export function ProductsInventoryPage() {
             <div className="inline-flex items-center gap-1">
               <button
                 type="button"
-                disabled={safePage <= 1}
+                disabled={safePage <= 1 || isLoading}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -688,7 +759,7 @@ export function ProductsInventoryPage() {
               </button>
               <button
                 type="button"
-                disabled={safePage >= totalPages}
+                disabled={safePage >= totalPages || isLoading}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -703,11 +774,31 @@ export function ProductsInventoryPage() {
         <ProductFormModal
           mode={formState.mode}
           initialProduct={formState.product}
+          categories={categories}
+          isSubmitting={isMutating}
           onClose={() => setFormState(null)}
           onSubmitAdd={handleAddSubmit}
           onSubmitEdit={handleEditSubmit}
         />
       )}
+
+      <ManageCategoriesModal
+        isOpen={isCategoriesModalOpen}
+        categories={categories}
+        isLoading={isCategoriesLoading}
+        isMutating={isMutating}
+        onClose={() => setIsCategoriesModalOpen(false)}
+        onCreate={createCategory}
+        onUpdate={handleCategoryUpdate}
+        onToggleStatus={setCategoryStatus}
+        onDelete={async (id) => {
+          const res = await deleteCategory(id);
+          if (res.ok && categoryFilter === id) {
+            setCategoryFilter('All');
+          }
+          return res;
+        }}
+      />
 
       <ProductDetailModal
         product={viewingProduct}
@@ -721,8 +812,13 @@ export function ProductsInventoryPage() {
 
       <ArchiveProductModal
         product={archivingProduct}
-        onClose={() => setArchivingProduct(null)}
-        onConfirm={handleConfirmArchive}
+        isSubmitting={isMutating}
+        error={archiveError}
+        onClose={() => {
+          setArchiveError(null);
+          setArchivingProduct(null);
+        }}
+        onConfirm={(prod) => void handleConfirmArchive(prod)}
       />
     </PageContainer>
   );

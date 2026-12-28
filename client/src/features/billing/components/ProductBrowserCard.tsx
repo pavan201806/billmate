@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { PRODUCT_CATEGORY_FILTERS } from '../../products/data/mockProducts';
 import type { CartItem, PosProduct, ProductCategory } from '../types';
 import { formatPaiseToINR, getStockStatus } from '../utils/billingCalculations';
@@ -7,6 +8,11 @@ interface ProductBrowserCardProps {
   products: readonly PosProduct[];
   cartItems: readonly CartItem[];
   onAddProduct: (product: PosProduct) => void;
+  /** Optional dynamic category tab names loaded from the backend catalog API. */
+  categories?: readonly string[];
+  isLoading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
 const STOCK_BADGE_CLASSES = {
@@ -15,11 +21,26 @@ const STOCK_BADGE_CLASSES = {
   'Out of Stock': 'bg-light-error-container text-light-on-error-container',
 } as const;
 
-export function ProductBrowserCard({ products, cartItems, onAddProduct }: ProductBrowserCardProps) {
+export function ProductBrowserCard({
+  products,
+  cartItems,
+  onAddProduct,
+  categories,
+  isLoading = false,
+  error = null,
+  onRetry,
+}: ProductBrowserCardProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'All Products' | ProductCategory>(
     'All Products',
   );
+
+  const categoryTabs = useMemo(() => {
+    if (categories && categories.length > 0) {
+      return ['All Products', ...categories];
+    }
+    return [...PRODUCT_CATEGORY_FILTERS];
+  }, [categories]);
 
   const qtyByProductId = useMemo(() => {
     const map = new Map<string, number>();
@@ -36,7 +57,11 @@ export function ProductBrowserCard({ products, cartItems, onAddProduct }: Produc
         selectedCategory === 'All Products' || product.category === selectedCategory;
       if (!matchesCategory) return false;
       if (!q) return true;
-      return product.name.toLowerCase().includes(q) || product.sku.toLowerCase().includes(q);
+      return (
+        product.name.toLowerCase().includes(q) ||
+        product.sku.toLowerCase().includes(q) ||
+        (product.barcode?.toLowerCase().includes(q) ?? false)
+      );
     });
   }, [products, searchQuery, selectedCategory]);
 
@@ -82,7 +107,7 @@ export function ProductBrowserCard({ products, cartItems, onAddProduct }: Produc
         aria-label="Product categories"
         className="flex flex-wrap items-center gap-gutter-xs"
       >
-        {PRODUCT_CATEGORY_FILTERS.map((category) => {
+        {categoryTabs.map((category) => {
           const active = selectedCategory === category;
           return (
             <button
@@ -103,8 +128,31 @@ export function ProductBrowserCard({ products, cartItems, onAddProduct }: Produc
         })}
       </div>
 
-      {/* Product Grid */}
-      {filteredProducts.length === 0 ? (
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[200px]">
+            <AlertBanner id="pos-catalog-error" variant="error">
+              {error}
+            </AlertBanner>
+          </div>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Loading / Empty / Product Grid */}
+      {isLoading ? (
+        <div className="p-gutter-xl rounded border border-dashed border-light-outline-variant text-center font-body text-body-sm text-light-on-surface-variant">
+          Loading products...
+        </div>
+      ) : filteredProducts.length === 0 ? (
         <div className="p-gutter-xl rounded border border-dashed border-light-outline-variant text-center flex flex-col items-center gap-gutter-xs">
           <span
             className="material-symbols-outlined text-[28px] text-light-outline"

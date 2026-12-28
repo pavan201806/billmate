@@ -6,9 +6,15 @@ import { env, getAllowedOrigins, parseTrustProxySetting } from './config/env';
 import { getDatabaseStatus, type DatabaseStatus } from './database/mongoose';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { createAuthRouter, type AuthRouterDeps } from './modules/auth';
+import {
+  createCategoriesRouter,
+  createProductsRouter,
+  type ProductsRouterDeps,
+} from './modules/products';
 
 export interface CreateAppOptions {
   auth?: AuthRouterDeps;
+  products?: ProductsRouterDeps;
   registerExtraRoutes?: (app: Express) => void;
   databaseStatusProvider?: () => DatabaseStatus;
   /**
@@ -77,6 +83,14 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
   });
 
   application.use('/api/v1/auth', createAuthRouter(options.auth));
+
+  const productsDeps: ProductsRouterDeps = {
+    ...options.products,
+    authRepo: options.products?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.products?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/categories', createCategoriesRouter(productsDeps));
+  application.use('/api/v1/products', createProductsRouter(productsDeps));
 
   if (options.registerExtraRoutes) {
     options.registerExtraRoutes(application);

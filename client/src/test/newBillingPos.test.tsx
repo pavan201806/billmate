@@ -1,11 +1,39 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
 import { useCustomerStore } from '../features/customers/store/useCustomerStore';
+import { INITIAL_PRODUCTS } from '../features/products/data/mockProducts';
 import { useProductStore } from '../features/products/store/useProductStore';
+
+vi.mock('../features/products/api/productsApi', () => ({
+  productsApi: {
+    listCategories: vi.fn(async () =>
+      ['Edible Oils', 'Rice & Grains', 'Sugar & Pulses', 'Dairy & Essentials'].map((name, idx) => ({
+        id: `cat-${idx + 1}`,
+        name,
+        slug: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+        isActive: true,
+        productCount: 2,
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-11-01T00:00:00.000Z',
+      })),
+    ),
+    listProducts: vi.fn(async () => ({
+      items: INITIAL_PRODUCTS.map((p) => ({ ...p })),
+      pagination: { page: 1, limit: 100, totalItems: INITIAL_PRODUCTS.length, totalPages: 1 },
+      summary: {
+        total: INITIAL_PRODUCTS.length,
+        inStock: 6,
+        lowStock: 2,
+        outOfStock: 1,
+        inactiveCount: 0,
+      },
+    })),
+  },
+}));
 
 const renderPos = () => {
   useAuthStore.setState({
@@ -55,6 +83,10 @@ describe('New Billing (POS) Screen', () => {
     const user = userEvent.setup();
     renderPos();
 
+    await waitFor(() => {
+      expect(screen.getByText('Gold Drop Refined Oil 15 kg')).toBeInTheDocument();
+    });
+
     const searchInput = screen.getByLabelText(/search product by name or sku/i);
     await user.type(searchInput, 'OIL-GD15');
     expect(screen.getByText('Gold Drop Refined Oil 15 kg')).toBeInTheDocument();
@@ -66,7 +98,6 @@ describe('New Billing (POS) Screen', () => {
     expect(screen.getByText('Toor Dal 1 kg Pack')).toBeInTheDocument();
     expect(screen.queryByText('Gold Drop Refined Oil 15 kg')).not.toBeInTheDocument();
 
-    // Out of stock button disabled
     expect(
       screen.getByRole('button', { name: /toor dal 1 kg pack is out of stock/i }),
     ).toBeDisabled();
@@ -76,7 +107,12 @@ describe('New Billing (POS) Screen', () => {
     const user = userEvent.setup();
     renderPos();
 
-    // India Gate Basmati Rice 25 kg has availableStock = 4 (Low Stock)
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /add india gate basmati rice 25 kg to cart/i }),
+      ).toBeInTheDocument();
+    });
+
     const addBasmati = screen.getByRole('button', {
       name: /add india gate basmati rice 25 kg to cart/i,
     });
@@ -85,14 +121,13 @@ describe('New Billing (POS) Screen', () => {
     const increaseBtn = screen.getByRole('button', {
       name: /increase quantity for india gate basmati rice 25 kg/i,
     });
-    await user.click(increaseBtn); // qty 2
-    await user.click(increaseBtn); // qty 3
-    await user.click(increaseBtn); // qty 4 (stock cap)
+    await user.click(increaseBtn);
+    await user.click(increaseBtn);
+    await user.click(increaseBtn);
 
     expect(increaseBtn).toBeDisabled();
     expect(screen.getByText(/max available stock reached \(4\)/i)).toBeInTheDocument();
 
-    // Decrease back to 3
     await user.click(
       screen.getByRole('button', { name: /decrease quantity for india gate basmati rice 25 kg/i }),
     );
@@ -100,12 +135,10 @@ describe('New Billing (POS) Screen', () => {
       screen.getByLabelText(/^quantity for india gate basmati rice 25 kg$/i),
     ).toHaveTextContent('3');
 
-    // Add second item then remove first
     await user.click(screen.getByRole('button', { name: /add tata iodized salt 1 kg to cart/i }));
     await user.click(screen.getByRole('button', { name: /remove india gate basmati rice 25 kg/i }));
     expect(screen.queryByText(/max available stock/i)).not.toBeInTheDocument();
 
-    // Clear cart
     await user.click(screen.getByRole('button', { name: /clear cart/i }));
     expect(screen.getByText(/your cart is empty/i)).toBeInTheDocument();
   });
@@ -114,11 +147,15 @@ describe('New Billing (POS) Screen', () => {
     const user = userEvent.setup();
     renderPos();
 
-    // Empty checkout shows validation error
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+      ).toBeInTheDocument();
+    });
+
     await user.click(screen.getByRole('button', { name: /^checkout$/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/add at least one product/i);
 
-    // Search and select customer
     await user.click(screen.getByRole('button', { name: /change customer/i }));
     await user.type(
       screen.getByLabelText(/search customer by name, phone, or code/i),
@@ -127,25 +164,20 @@ describe('New Billing (POS) Screen', () => {
     await user.click(screen.getByRole('button', { name: /ravi stores/i }));
     expect(screen.getByText('Previous Outstanding')).toBeInTheDocument();
 
-    // Add Gold Drop Refined Oil 15 kg (₹2,400, 5% GST)
     await user.click(
       screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
     );
 
-    // Discount validation (> subtotal)
     const discountInput = screen.getByLabelText(/discount/i);
     await user.type(discountInput, '5000');
     expect(screen.getByRole('alert')).toHaveTextContent(/discount cannot exceed/i);
 
-    // Valid discount ₹400 -> taxable ₹2,000 -> 5% GST = ₹100 -> grand total ₹2,100
     await user.clear(discountInput);
     await user.type(discountInput, '400');
     expect(screen.getByTestId('pos-grand-total')).toHaveTextContent('₹2,100');
 
-    // Select UPI payment method
     await user.click(screen.getByRole('radio', { name: /upi/i }));
 
-    // Checkout opens review modal (NOT saved, no fake invoice number)
     await user.click(screen.getByRole('button', { name: /^checkout$/i }));
     const dialog = screen.getByRole('dialog', { name: /bill review & checkout preview/i });
     expect(within(dialog).getByText(/frontend preview only/i)).toBeInTheDocument();
@@ -153,7 +185,6 @@ describe('New Billing (POS) Screen', () => {
     expect(within(dialog).getByText('UPI')).toBeInTheDocument();
     expect(within(dialog).getByText('₹2,100')).toBeInTheDocument();
 
-    // Close modal cleanly
     await user.click(within(dialog).getByRole('button', { name: /back to bill/i }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });

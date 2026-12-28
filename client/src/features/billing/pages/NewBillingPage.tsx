@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { BillingCartPanel } from '../components/BillingCartPanel';
@@ -19,7 +19,22 @@ import {
 
 export function NewBillingPage() {
   const allProducts = useProductStore((s) => s.products);
+  const categories = useProductStore((s) => s.categories);
+  const isProductsLoading = useProductStore((s) => s.isLoading);
+  const productsError = useProductStore((s) => s.error);
+  const fetchProducts = useProductStore((s) => s.fetchProducts);
+  const fetchCategories = useProductStore((s) => s.fetchCategories);
   const allCustomers = useCustomerStore((s) => s.customers);
+
+  useEffect(() => {
+    void fetchCategories('ACTIVE');
+    void fetchProducts({ status: 'ACTIVE', page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc' });
+  }, [fetchCategories, fetchProducts]);
+
+  const activeCategoryNames = useMemo(
+    () => categories.filter((c) => c.isActive).map((c) => c.name),
+    [categories],
+  );
 
   const activeProducts = useMemo(
     () => allProducts.filter((product) => product.status === 'Active'),
@@ -155,8 +170,9 @@ export function NewBillingPage() {
           info
         </span>
         <span className="font-body text-body-sm">
-          <strong>Client-side preview:</strong> Product catalog and customers use sample mock data.
-          Checkout displays a review modal only and does not persist invoices or deduct stock.
+          <strong>Preview notice:</strong> Product catalog loads from the database; customers use
+          sample mock data. Checkout displays a review modal only and does not persist invoices or
+          deduct stock.
         </span>
       </div>
 
@@ -172,6 +188,19 @@ export function NewBillingPage() {
           <ProductBrowserCard
             products={activeProducts}
             cartItems={cartItems}
+            categories={activeCategoryNames}
+            isLoading={isProductsLoading && activeProducts.length === 0}
+            error={productsError}
+            onRetry={() => {
+              void fetchCategories('ACTIVE');
+              void fetchProducts({
+                status: 'ACTIVE',
+                page: 1,
+                limit: 100,
+                sortBy: 'name',
+                sortOrder: 'asc',
+              });
+            }}
             onAddProduct={handleAddProduct}
           />
         </div>

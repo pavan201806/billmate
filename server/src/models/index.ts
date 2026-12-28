@@ -8,6 +8,8 @@ export {
   type IdempotencyStatus,
 } from './IdempotencyKey';
 export { PasswordResetToken, type IPasswordResetToken } from './PasswordResetToken';
+export { PRODUCT_STATUSES, Product, type IProduct, type ProductStatus } from './Product';
+export { ProductCategory, type IProductCategory } from './ProductCategory';
 export { Role, type IRole } from './Role';
 export { Session, type ISession } from './Session';
 export { StaffUser, type IStaffUser } from './StaffUser';
