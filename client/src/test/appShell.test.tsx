@@ -95,9 +95,9 @@ describe('Authenticated Application Shell & Dashboard', () => {
     renderAt('/dashboard');
 
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
-    await user.click(within(sidebar).getByRole('link', { name: /billing history/i }));
+    await user.click(within(sidebar).getByRole('link', { name: /reports & analytics/i }));
 
-    expect(screen.getByRole('heading', { name: /billing history/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /reports & analytics/i })).toBeInTheDocument();
     expect(screen.getByText(/module not implemented yet/i)).toBeInTheDocument();
   });
 

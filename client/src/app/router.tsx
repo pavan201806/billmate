@@ -11,9 +11,11 @@ import { ForgotPasswordPage } from '../features/auth/pages/ForgotPasswordPage';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { ResetPasswordPage } from '../features/auth/pages/ResetPasswordPage';
 import { SessionExpiredPage } from '../features/auth/pages/SessionExpiredPage';
+import { BillingHistoryPage } from '../features/billing-history/pages/BillingHistoryPage';
 import { NewBillingPage } from '../features/billing/pages/NewBillingPage';
 import { CustomersPage } from '../features/customers/pages/CustomersPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
+import { PaymentCollectionsPage } from '../features/payments/pages/PaymentCollectionsPage';
 import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
 
 export function AppRoutes() {
@@ -51,12 +53,7 @@ export function AppRoutes() {
             path="/billing/history"
             element={
               <PermissionRoute requiredPermission="billing:view_history">
-                <ModulePlaceholderPage
-                  title="Billing History"
-                  icon="history"
-                  description="Searchable invoice history, delivery challan preview, returns, and cancellations."
-                  phaseLabel="Phase 3"
-                />
+                <BillingHistoryPage />
               </PermissionRoute>
             }
           />
@@ -96,12 +93,7 @@ export function AppRoutes() {
             path="/collections"
             element={
               <PermissionRoute requiredPermission="payments:record">
-                <ModulePlaceholderPage
-                  title="Payment Collections"
-                  icon="account_balance_wallet"
-                  description="Daily cash and UPI collections, pending dues tracking, and receipt printing."
-                  phaseLabel="Phase 4"
-                />
+                <PaymentCollectionsPage />
               </PermissionRoute>
             }
           />

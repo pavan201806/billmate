@@ -1,0 +1,664 @@
+import { useMemo, useState } from 'react';
+import { PageContainer } from '../../../components/layout/PageContainer';
+import { PageHeader } from '../../../components/layout/PageHeader';
+import type { PaymentMethod } from '../../billing/types';
+import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
+import { useInvoicePaymentStore } from '../../payments/store/useInvoicePaymentStore';
+import { InvoiceDetailModal } from '../components/InvoiceDetailModal';
+import type { BillingHistoryInvoice, InvoiceStatus, PaymentStatus } from '../types';
+import {
+  computeBillingHistorySummary,
+  formatInvoiceDateTime,
+  toLocalDateKey,
+} from '../utils/billingHistoryUtils';
+
+const PAYMENT_STATUS_BADGE: Record<PaymentStatus, string> = {
+  Paid: 'bg-success-container text-on-success-container',
+  Partial: 'bg-warning-container text-on-warning-container',
+  Pending: 'bg-light-error-container text-light-on-error-container',
+};
+
+const PAYMENT_STATUS_DOT: Record<PaymentStatus, string> = {
+  Paid: 'bg-success',
+  Partial: 'bg-warning',
+  Pending: 'bg-light-error',
+};
+
+export function BillingHistoryPage() {
+  const invoices = useInvoicePaymentStore((s) => s.invoices);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<'All' | PaymentStatus>('All');
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<'All' | InvoiceStatus>('All');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState<'All' | PaymentMethod>('All');
+  const [pageSize, setPageSize] = useState(5);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const [selectedInvoice, setSelectedInvoice] = useState<BillingHistoryInvoice | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const summary = useMemo(() => computeBillingHistorySummary(invoices), [invoices]);
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return invoices.filter((inv) => {
+      if (paymentStatusFilter !== 'All' && inv.paymentStatus !== paymentStatusFilter) return false;
+      if (invoiceStatusFilter !== 'All' && inv.invoiceStatus !== invoiceStatusFilter) return false;
+      if (paymentMethodFilter !== 'All' && inv.paymentMethod !== paymentMethodFilter) return false;
+
+      const dateKey = toLocalDateKey(inv.invoiceDate);
+      if (fromDate && dateKey < fromDate) return false;
+      if (toDate && dateKey > toDate) return false;
+
+      if (!q) return true;
+      return (
+        inv.invoiceNumber.toLowerCase().includes(q) ||
+        inv.customerName.toLowerCase().includes(q) ||
+        inv.customerPhone.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    invoices,
+    searchQuery,
+    fromDate,
+    toDate,
+    paymentStatusFilter,
+    invoiceStatusFilter,
+    paymentMethodFilter,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredInvoices.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedInvoices = useMemo(() => {
+    const start = (safePage - 1) * pageSize;
+    return filteredInvoices.slice(start, start + pageSize);
+  }, [filteredInvoices, safePage, pageSize]);
+
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    fromDate !== '' ||
+    toDate !== '' ||
+    paymentStatusFilter !== 'All' ||
+    invoiceStatusFilter !== 'All' ||
+    paymentMethodFilter !== 'All';
+
+  const handleClearFilters = () => {
+    setSearchQuery('');
+    setFromDate('');
+    setToDate('');
+    setPaymentStatusFilter('All');
+    setInvoiceStatusFilter('All');
+    setPaymentMethodFilter('All');
+    setCurrentPage(1);
+  };
+
+  const handleCopyNumber = async (invoice: BillingHistoryInvoice) => {
+    try {
+      await navigator.clipboard.writeText(invoice.invoiceNumber);
+      setCopiedId(invoice.id);
+      setTimeout(() => setCopiedId((prev) => (prev === invoice.id ? null : prev)), 1500);
+    } catch {
+      setCopiedId(null);
+    }
+  };
+
+  return (
+    <>
+      <div className={selectedInvoice ? 'print:hidden' : undefined}>
+        <PageContainer>
+          <PageHeader
+            title="Billing History"
+            subtitle="Review historical invoice snapshots, payment status, and print-friendly details"
+          />
+
+          <div
+            role="note"
+            className="px-gutter-md py-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-center gap-gutter-sm"
+          >
+            <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
+              info
+            </span>
+            <span className="font-body text-body-sm">
+              <strong>Preview mock data:</strong> Invoices shown below are static sample snapshots
+              for UI preview only. They are not persisted in a database and are not linked to POS
+              checkout previews.
+            </span>
+          </div>
+
+          {/* 5 Summary KPI Cards matching Stitch billing_history layout */}
+          <section
+            aria-label="Billing history summary"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-gutter-md"
+          >
+            <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Total Invoices
+                </span>
+                <span className="w-8 h-8 rounded bg-light-primary-tint text-light-primary inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    receipt_long
+                  </span>
+                </span>
+              </div>
+              <span
+                data-testid="kpi-total-invoices"
+                className="font-headline text-headline-lg text-light-on-surface tabular-nums"
+              >
+                {summary.totalCount}
+              </span>
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Active sample invoices
+              </span>
+            </article>
+
+            <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Total Sales Amount
+                </span>
+                <span className="w-8 h-8 rounded bg-info-container text-on-info-container inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    trending_up
+                  </span>
+                </span>
+              </div>
+              <span
+                data-testid="kpi-total-sales"
+                className="font-headline text-headline-md text-light-on-surface tabular-nums"
+              >
+                {formatPaiseToINR(summary.totalSalesPaise)}
+              </span>
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Net billed (active)
+              </span>
+            </article>
+
+            <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Paid Invoices
+                </span>
+                <span className="w-8 h-8 rounded bg-success-container text-on-success-container inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    check_circle
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span
+                  data-testid="kpi-paid-invoices"
+                  className="font-headline text-headline-lg text-on-success-container tabular-nums"
+                >
+                  {summary.paidCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums">
+                  {summary.paidPercent}%
+                </span>
+              </div>
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Zero balance due
+              </span>
+            </article>
+
+            <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Partial Invoices
+                </span>
+                <span className="w-8 h-8 rounded bg-warning-container text-on-warning-container inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    schedule
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span
+                  data-testid="kpi-partial-invoices"
+                  className="font-headline text-headline-lg text-on-warning-container tabular-nums"
+                >
+                  {summary.partialCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm tabular-nums">
+                  {summary.partialPercent}%
+                </span>
+              </div>
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Part-payment received
+              </span>
+            </article>
+
+            <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-light-on-surface-variant">
+                  Pending Invoices
+                </span>
+                <span className="w-8 h-8 rounded bg-light-error-container text-light-on-error-container inline-flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    pending_actions
+                  </span>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span
+                  data-testid="kpi-pending-invoices"
+                  className="font-headline text-headline-lg text-light-on-error-container tabular-nums"
+                >
+                  {summary.pendingCount}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm tabular-nums">
+                  {formatPaiseToINR(summary.pendingBalancePaise)}
+                </span>
+              </div>
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Total balance due
+              </span>
+            </article>
+          </section>
+
+          {/* Invoice Log Card */}
+          <section
+            aria-labelledby="invoice-log-heading"
+            className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm flex flex-col min-w-0 overflow-hidden"
+          >
+            {/* Toolbar & Filters */}
+            <div className="p-gutter-md lg:p-gutter-lg border-b border-light-outline-variant flex flex-col gap-gutter-md">
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <div>
+                  <h2
+                    id="invoice-log-heading"
+                    className="font-headline text-headline-sm text-light-on-surface"
+                  >
+                    Transaction &amp; Invoice Log
+                  </h2>
+                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                    Search, filter by date or status, and open any invoice snapshot
+                  </p>
+                </div>
+                <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                  Showing {paginatedInvoices.length} of {filteredInvoices.length} invoices
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-gutter-sm">
+                <div className="sm:col-span-2 lg:col-span-4 relative flex items-center">
+                  <span
+                    className="material-symbols-outlined text-[18px] text-light-outline absolute left-3 pointer-events-none"
+                    aria-hidden="true"
+                  >
+                    search
+                  </span>
+                  <input
+                    id="billing-history-search"
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Search invoice #, customer name, or phone..."
+                    aria-label="Search by invoice number or customer name"
+                    className="w-full pl-9 pr-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                  />
+                </div>
+
+                <input
+                  type="date"
+                  aria-label="From date"
+                  value={fromDate}
+                  onChange={(e) => {
+                    setFromDate(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                />
+
+                <input
+                  type="date"
+                  aria-label="To date"
+                  value={toDate}
+                  onChange={(e) => {
+                    setToDate(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                />
+
+                <select
+                  aria-label="Filter by payment status"
+                  value={paymentStatusFilter}
+                  onChange={(e) => {
+                    setPaymentStatusFilter(e.target.value as 'All' | PaymentStatus);
+                    setCurrentPage(1);
+                  }}
+                  className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                >
+                  <option value="All">All Payment Status</option>
+                  <option value="Paid">Paid</option>
+                  <option value="Partial">Partial</option>
+                  <option value="Pending">Pending</option>
+                </select>
+
+                <select
+                  aria-label="Filter by invoice status"
+                  value={invoiceStatusFilter}
+                  onChange={(e) => {
+                    setInvoiceStatusFilter(e.target.value as 'All' | InvoiceStatus);
+                    setCurrentPage(1);
+                  }}
+                  className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                >
+                  <option value="All">All Invoice Status</option>
+                  <option value="Active">Active</option>
+                  <option value="Cancelled">Cancelled</option>
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <select
+                  aria-label="Filter by payment method"
+                  value={paymentMethodFilter}
+                  onChange={(e) => {
+                    setPaymentMethodFilter(e.target.value as 'All' | PaymentMethod);
+                    setCurrentPage(1);
+                  }}
+                  className="px-3 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                >
+                  <option value="All">All Payment Methods</option>
+                  <option value="Cash">Cash</option>
+                  <option value="UPI">UPI</option>
+                  <option value="Card">Card</option>
+                  <option value="Bank Transfer">Bank Transfer</option>
+                </select>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={handleClearFilters}
+                    className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      filter_alt_off
+                    </span>
+                    <span>Clear Filters</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {paginatedInvoices.length === 0 ? (
+              <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-xs">
+                <span
+                  className="material-symbols-outlined text-[30px] text-light-outline"
+                  aria-hidden="true"
+                >
+                  receipt_long
+                </span>
+                <span className="font-label text-label-lg text-light-on-surface">
+                  No matching invoices
+                </span>
+                <span className="font-body text-body-sm text-light-on-surface-variant">
+                  Adjust your search query, date range, or status filters.
+                </span>
+              </div>
+            ) : (
+              <>
+                {/* Desktop / Tablet Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[980px]">
+                    <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                      <tr>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                          Invoice Number
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                          Date &amp; Time
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                          Customer
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap text-right">
+                          Total Amount
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap text-right">
+                          Amount Paid
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap text-right">
+                          Balance Due
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                          Method
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                          Payment Status
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                          Invoice Status
+                        </th>
+                        <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap text-right sticky right-0 bg-light-surface-container-low">
+                          Actions
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant">
+                      {paginatedInvoices.map((invoice) => (
+                        <tr
+                          key={invoice.id}
+                          className="hover:bg-light-surface-container-low transition-colors duration-state-change"
+                        >
+                          <td className="px-gutter-md py-3 whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="font-mono text-mono-sm text-light-primary">
+                                {invoice.invoiceNumber}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyNumber(invoice)}
+                                aria-label={`Copy ${invoice.invoiceNumber}`}
+                                className="p-0.5 rounded text-light-outline hover:text-light-primary"
+                              >
+                                <span
+                                  className="material-symbols-outlined text-[15px]"
+                                  aria-hidden="true"
+                                >
+                                  {copiedId === invoice.id ? 'check' : 'content_copy'}
+                                </span>
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant whitespace-nowrap tabular-nums">
+                            {formatInvoiceDateTime(invoice.invoiceDate)}
+                          </td>
+                          <td className="px-gutter-md py-3">
+                            <div className="flex flex-col">
+                              <span className="font-label text-label-md text-light-on-surface whitespace-nowrap">
+                                {invoice.customerName}
+                              </span>
+                              <span className="font-body text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                                {invoice.customerType}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-gutter-md py-3 font-label text-label-md text-light-on-surface tabular-nums text-right whitespace-nowrap">
+                            {formatPaiseToINR(invoice.grandTotalPaise)}
+                          </td>
+                          <td className="px-gutter-md py-3 font-body text-body-sm text-on-success-container tabular-nums text-right whitespace-nowrap">
+                            {formatPaiseToINR(invoice.amountPaidPaise)}
+                          </td>
+                          <td className="px-gutter-md py-3 font-label text-label-md tabular-nums text-right whitespace-nowrap">
+                            <span
+                              className={
+                                invoice.balanceDuePaise > 0
+                                  ? 'text-on-warning-container'
+                                  : 'text-light-on-surface-variant'
+                              }
+                            >
+                              {formatPaiseToINR(invoice.balanceDuePaise)}
+                            </span>
+                          </td>
+                          <td className="px-gutter-md py-3 font-body text-body-sm text-light-on-surface whitespace-nowrap">
+                            {invoice.paymentMethod}
+                          </td>
+                          <td className="px-gutter-md py-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-label text-label-sm ${PAYMENT_STATUS_BADGE[invoice.paymentStatus]}`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${PAYMENT_STATUS_DOT[invoice.paymentStatus]}`}
+                                aria-hidden="true"
+                              />
+                              {invoice.paymentStatus}
+                            </span>
+                          </td>
+                          <td className="px-gutter-md py-3 whitespace-nowrap">
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded-full font-label text-label-sm ${
+                                invoice.invoiceStatus === 'Active'
+                                  ? 'bg-info-container text-on-info-container'
+                                  : 'bg-light-secondary-container text-light-on-surface-variant'
+                              }`}
+                            >
+                              {invoice.invoiceStatus}
+                            </span>
+                          </td>
+                          <td className="px-gutter-md py-3 text-right whitespace-nowrap sticky right-0 bg-light-surface">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedInvoice(invoice)}
+                              aria-label={`View ${invoice.invoiceNumber}`}
+                              className="px-2.5 py-1 rounded text-light-primary hover:bg-light-primary-tint font-label text-label-sm"
+                            >
+                              View
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Card Layout */}
+                <div className="md:hidden divide-y divide-light-outline-variant">
+                  {paginatedInvoices.map((invoice) => (
+                    <article key={invoice.id} className="p-gutter-md flex flex-col gap-gutter-sm">
+                      <div className="flex items-start justify-between gap-gutter-sm">
+                        <div className="flex flex-col min-w-0">
+                          <span className="font-mono text-mono-sm text-light-primary">
+                            {invoice.invoiceNumber}
+                          </span>
+                          <h3 className="font-label text-label-lg text-light-on-surface">
+                            {invoice.customerName}
+                          </h3>
+                          <span className="font-body text-label-sm text-light-on-surface-variant">
+                            {formatInvoiceDateTime(invoice.invoiceDate)}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-label text-label-sm shrink-0 ${PAYMENT_STATUS_BADGE[invoice.paymentStatus]}`}
+                        >
+                          {invoice.paymentStatus}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-gutter-xs text-body-sm">
+                        <span className="text-light-on-surface-variant">
+                          Total:{' '}
+                          <strong className="text-light-on-surface tabular-nums">
+                            {formatPaiseToINR(invoice.grandTotalPaise)}
+                          </strong>
+                        </span>
+                        <span className="text-light-on-surface-variant">
+                          Due:{' '}
+                          <strong className="text-on-warning-container tabular-nums">
+                            {formatPaiseToINR(invoice.balanceDuePaise)}
+                          </strong>
+                        </span>
+                        <span className="text-light-on-surface-variant">
+                          Method:{' '}
+                          <strong className="text-light-on-surface">{invoice.paymentMethod}</strong>
+                        </span>
+                        <span className="text-light-on-surface-variant">
+                          Status:{' '}
+                          <strong className="text-light-on-surface">{invoice.invoiceStatus}</strong>
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-gutter-xs pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedInvoice(invoice)}
+                          className="px-3 py-1.5 rounded bg-light-primary-tint text-light-on-primary-tint font-label text-label-sm"
+                        >
+                          View Details
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyNumber(invoice)}
+                          className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm"
+                        >
+                          {copiedId === invoice.id ? 'Copied!' : 'Copy #'}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* Pagination Footer */}
+            <div className="px-gutter-md lg:px-gutter-lg py-gutter-sm border-t border-light-outline-variant bg-light-surface-container-low flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div className="flex items-center gap-gutter-xs">
+                <label
+                  htmlFor="billing-history-page-size"
+                  className="font-label text-label-sm text-light-on-surface-variant"
+                >
+                  Rows per page:
+                </label>
+                <select
+                  id="billing-history-page-size"
+                  value={String(pageSize)}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="px-2 py-1 rounded bg-light-surface border border-light-outline-variant font-label text-label-sm text-light-on-surface"
+                >
+                  <option value="5">5</option>
+                  <option value="10">10</option>
+                  <option value="20">20</option>
+                </select>
+              </div>
+
+              <div className="flex items-center gap-gutter-sm">
+                <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                  Page {safePage} of {totalPages}
+                </span>
+                <div className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={safePage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Prev
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </PageContainer>
+      </div>
+
+      <InvoiceDetailModal invoice={selectedInvoice} onClose={() => setSelectedInvoice(null)} />
+    </>
+  );
+}
