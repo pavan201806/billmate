@@ -18,6 +18,7 @@ import { PaymentCollectionsPage } from '../features/payments/pages/PaymentCollec
 import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
 import { StockInwardPage } from '../features/purchases/pages/StockInwardPage';
 import { ReportsAnalyticsPage } from '../features/reports/pages/ReportsAnalyticsPage';
+import { SalesReturnsPage } from '../features/returns/pages/SalesReturnsPage';
 import { StockAuditPage } from '../features/stock-audit/pages/StockAuditPage';
 import { SettingsPage } from '../features/staff/pages/SettingsPage';
 import { StaffManagementPage } from '../features/staff/pages/StaffManagementPage';
@@ -58,6 +59,17 @@ export function AppRoutes() {
             element={
               <PermissionRoute requiredPermission="billing:view_history">
                 <BillingHistoryPage />
+              </PermissionRoute>
+            }
+          />
+
+          <Route
+            path="/returns"
+            element={
+              <PermissionRoute
+                requiredAnyPermissions={['billing:view_history', 'billing:cancel_adjust']}
+              >
+                <SalesReturnsPage />
               </PermissionRoute>
             }
           />

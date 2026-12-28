@@ -38,6 +38,7 @@ interface ProductStoreState {
     error?: string;
     applied?: AppliedStockAdjustment[];
   };
+  restockReturnedBatch: (items: readonly StockBatchItem[]) => { ok: boolean; error?: string };
   resetProducts: () => void;
 }
 
@@ -238,6 +239,49 @@ export const useProductStore = create<ProductStoreState>((set, get) => ({
     }));
 
     return { ok: true, applied };
+  },
+
+  restockReturnedBatch: (items) => {
+    if (items.length === 0) {
+      return { ok: false, error: 'No restockable quantities provided.' };
+    }
+
+    const deltas = new Map<string, number>();
+    for (const entry of items) {
+      const qty = Math.floor(entry.quantity);
+      if (!Number.isSafeInteger(qty) || qty <= 0) {
+        return { ok: false, error: 'Restock quantity must be a positive whole number.' };
+      }
+      deltas.set(entry.productId, (deltas.get(entry.productId) ?? 0) + qty);
+    }
+
+    const currentProducts = get().products;
+    // Atomic validation pass: reject missing or archived products before mutating ANY stock.
+    for (const productId of deltas.keys()) {
+      const product = currentProducts.find((p) => p.id === productId);
+      if (!product) {
+        return {
+          ok: false,
+          error: `Product "${productId}" was not found in the catalog.`,
+        };
+      }
+      if (product.status !== 'Active') {
+        return {
+          ok: false,
+          error: `Archived product "${product.name}" cannot be automatically restocked.`,
+        };
+      }
+    }
+
+    set((state) => ({
+      products: state.products.map((p) => {
+        const addQty = deltas.get(p.id);
+        if (!addQty) return p;
+        return { ...p, availableStock: p.availableStock + addQty };
+      }),
+    }));
+
+    return { ok: true };
   },
 
   resetProducts: () => {

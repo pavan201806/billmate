@@ -32,6 +32,13 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
     requiredPermission: 'billing:view_history',
   },
   {
+    id: 'sales-returns',
+    label: 'Sales Returns',
+    path: '/returns',
+    icon: 'assignment_return',
+    requiredAnyPermissions: ['billing:view_history', 'billing:cancel_adjust'],
+  },
+  {
     id: 'products-inventory',
     label: 'Products & Inventory',
     path: '/inventory/products',
@@ -126,6 +133,7 @@ export const getPageTitleByPath = (pathname: string): string => {
   }
   if (pathname.startsWith('/billing/new')) return 'New Billing';
   if (pathname.startsWith('/billing/history')) return 'Billing History';
+  if (pathname.startsWith('/returns')) return 'Sales Returns & Refunds';
   if (pathname.startsWith('/inventory/purchases')) return 'Stock Inward & Purchases';
   if (pathname.startsWith('/inventory/stock-audit')) return 'Physical Stock Audit';
   if (pathname.startsWith('/inventory')) return 'Products & Inventory';
