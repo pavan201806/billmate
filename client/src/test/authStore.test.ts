@@ -127,4 +127,21 @@ describe('useAuthStore', () => {
     expect(state.isAuthenticated).toBe(true);
     expect(state.user?.username).toBe('rajesh.owner');
   });
+
+  it('clears stale CSRF token when initial refresh fails', async () => {
+    document.cookie = 'bm_csrf=stale-csrf-cookie; path=/';
+    const apiClientMod = await import('../lib/apiClient');
+    const setCsrfSpy = vi.spyOn(apiClientMod, 'setCsrfToken');
+    vi.mocked(apiClientMod.executeSingleFlightRefresh).mockRejectedValue(
+      new Error('401 SESSION_EXPIRED'),
+    );
+
+    await useAuthStore.getState().initializeAuth();
+    const state = useAuthStore.getState();
+    expect(state.isInitialized).toBe(true);
+    expect(state.isAuthenticated).toBe(false);
+    expect(state.accessToken).toBeNull();
+    expect(state.sessionExpired).toBe(false);
+    expect(setCsrfSpy).toHaveBeenCalledWith(null);
+  });
 });

@@ -80,10 +80,14 @@ const matchesPath = (url: string | undefined, paths: readonly string[]): boolean
 
 export const ensureCsrfToken = async (forceRefresh = false): Promise<string> => {
   if (!forceRefresh) {
-    const existing = inMemoryCsrfToken ?? getCsrfCookieFromDocument();
-    if (existing) {
-      inMemoryCsrfToken = existing;
-      return existing;
+    // Prefer the live browser cookie when readable so rotated/cleared cookies never leave a stale token in memory.
+    const cookieToken = getCsrfCookieFromDocument();
+    if (cookieToken) {
+      inMemoryCsrfToken = cookieToken;
+      return cookieToken;
+    }
+    if (inMemoryCsrfToken) {
+      return inMemoryCsrfToken;
     }
   }
 
@@ -141,7 +145,7 @@ apiClient.interceptors.request.use(async (config) => {
   }
 
   if (matchesPath(url, CSRF_REQUIRED_PATHS) && !config.headers[CSRF_HEADER_NAME]) {
-    const csrfToken = inMemoryCsrfToken ?? getCsrfCookieFromDocument();
+    const csrfToken = getCsrfCookieFromDocument() ?? inMemoryCsrfToken;
     if (csrfToken) {
       config.headers[CSRF_HEADER_NAME] = csrfToken;
     }

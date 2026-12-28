@@ -107,6 +107,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           sessionExpiredReason: null,
         });
       } catch {
+        setCsrfToken(null);
         set({
           user: null,
           business: null,

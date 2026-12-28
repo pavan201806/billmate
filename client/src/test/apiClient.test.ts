@@ -147,4 +147,12 @@ describe('apiClient CSRF, single-flight refresh, and safe redirects', () => {
     expect(getSafeNextPath('/login')).toBe('/dashboard');
     expect(getSafeNextPath(null)).toBe('/dashboard');
   });
+
+  it('prefers the live bm_csrf cookie over a stale in-memory token', async () => {
+    setCsrfToken('stale-memory-token');
+    document.cookie = 'bm_csrf=fresh-cookie-token; path=/';
+
+    const resolved = await ensureCsrfToken();
+    expect(resolved).toBe('fresh-cookie-token');
+  });
 });
