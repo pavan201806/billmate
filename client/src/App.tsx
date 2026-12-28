@@ -1,10 +1,13 @@
+import { useEffect } from 'react';
+import { AppRouter } from './app/router';
+import { useAuthStore } from './features/auth/store/useAuthStore';
+
 export function App() {
-  return (
-    <main>
-      <section>
-        <h1>BillMate</h1>
-        <p>Phase 0 frontend initialization complete. Ready for Phase 1 implementation.</p>
-      </section>
-    </main>
-  );
+  const initializeAuth = useAuthStore((s) => s.initializeAuth);
+
+  useEffect(() => {
+    void initializeAuth();
+  }, [initializeAuth]);
+
+  return <AppRouter />;
 }
