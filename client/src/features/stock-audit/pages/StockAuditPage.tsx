@@ -1,15 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatShortDate } from '../../reports/utils/dateRangeUtils';
+import { stockAuditsApi } from '../api/stockAuditsApi';
 import { AuditDetailModal } from '../components/AuditDetailModal';
 import { AuditEditorModal } from '../components/AuditEditorModal';
 import { AuditReviewModal } from '../components/AuditReviewModal';
-import { useStockAuditStore } from '../store/useStockAuditStore';
-import type { StockAuditRecord, StockAuditStatus } from '../types';
-import { computeAuditDashboardSummary, summarizeAuditLines } from '../utils/stockAuditCalculations';
+import type {
+  AuditDashboardSummary,
+  StockAdjustmentRecord,
+  StockAuditRecord,
+  StockAuditStatus,
+} from '../types';
+import { summarizeAuditLines } from '../utils/stockAuditCalculations';
 
 const AUDIT_STATUS_BADGE: Record<StockAuditStatus, string> = {
   Draft: 'bg-warning-container text-on-warning-container',
@@ -25,9 +31,17 @@ export function StockAuditPage() {
   const canCreateOrEdit = hasPermission('inventory:update_stock');
   const canApplyAdjustments = hasPermission('inventory:approve_writeoff');
 
-  const audits = useStockAuditStore((s) => s.audits);
-  const adjustmentHistory = useStockAuditStore((s) => s.adjustmentHistory);
-  const cancelAudit = useStockAuditStore((s) => s.cancelAudit);
+  const [audits, setAudits] = useState<StockAuditRecord[]>([]);
+  const [adjustmentHistory, setAdjustmentHistory] = useState<StockAdjustmentRecord[]>([]);
+  const [summary, setSummary] = useState<AuditDashboardSummary>({
+    totalAudits: 0,
+    draftCount: 0,
+    completedCount: 0,
+    totalDiscrepancyProducts: 0,
+  });
+  const [totalPages, setTotalPages] = useState(1);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -46,27 +60,36 @@ export function StockAuditPage() {
     null,
   );
 
-  const summary = useMemo(() => computeAuditDashboardSummary(audits), [audits]);
+  const loadData = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const [audRes, adjRes] = await Promise.all([
+        stockAuditsApi.listAudits({
+          page: currentPage,
+          limit: pageSize,
+          search: searchQuery.trim() || undefined,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
+          status: statusFilter === 'All' ? undefined : statusFilter,
+        }),
+        stockAuditsApi.listAdjustments({ page: 1, limit: 50 }),
+      ]);
+      setAudits(audRes.items);
+      setSummary(audRes.summary);
+      setTotalPages(audRes.pagination.totalPages);
+      setAdjustmentHistory(adjRes.items);
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
+    }
+  }, [currentPage, pageSize, searchQuery, fromDate, toDate, statusFilter]);
 
-  const filteredAudits = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return audits.filter((a) => {
-      if (statusFilter !== 'All' && a.status !== statusFilter) return false;
-      if (fromDate && a.auditDate < fromDate) return false;
-      if (toDate && a.auditDate > toDate) return false;
-      if (!q) return true;
-      return (
-        a.auditReference.toLowerCase().includes(q) || (a.title?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [audits, searchQuery, statusFilter, fromDate, toDate]);
+  useEffect(() => {
+    void loadData();
+  }, [loadData, reloadToken]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredAudits.length / pageSize));
+  const filteredAudits = audits;
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedAudits = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredAudits.slice(start, start + pageSize);
-  }, [filteredAudits, safePage, pageSize]);
+  const paginatedAudits = audits;
 
   const hasActiveFilters =
     searchQuery.trim() !== '' || fromDate !== '' || toDate !== '' || statusFilter !== 'All';
@@ -79,16 +102,17 @@ export function StockAuditPage() {
     setCurrentPage(1);
   };
 
-  const handleCancelAudit = (audit: StockAuditRecord) => {
-    const res = cancelAudit(audit.id);
-    if (!res.ok) {
-      setFeedback({ variant: 'error', text: res.error ?? 'Could not cancel audit.' });
-      return;
+  const handleCancelAudit = async (audit: StockAuditRecord) => {
+    try {
+      await stockAuditsApi.cancelAudit(audit.id);
+      setFeedback({
+        variant: 'success',
+        text: `Cancelled ${audit.auditReference}. Cancelled audits cannot apply stock adjustments.`,
+      });
+      setReloadToken((n) => n + 1);
+    } catch (err) {
+      setFeedback({ variant: 'error', text: extractApiError(err).message });
     }
-    setFeedback({
-      variant: 'success',
-      text: `Cancelled ${audit.auditReference}. Cancelled audits cannot apply stock adjustments.`,
-    });
   };
 
   const actorName = user?.fullName ?? 'Staff Member';
@@ -125,11 +149,28 @@ export function StockAuditPage() {
           info
         </span>
         <span className="font-body text-body-sm">
-          <strong>Client-side preview:</strong> Audit references (<code>AUD-SAMPLE-*</code>) are
-          mock records. Draft audits never alter stock. Approved adjustments update the shared
-          product catalog and POS immediately.
+          <strong>Live inventory reconciliation:</strong> Draft audits never alter stock. Finalized
+          adjustments validate live stock snapshots atomically and append{' '}
+          <code>AUDIT_ADJUSTMENT</code> movements.
         </span>
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[200px]">
+            <AlertBanner id="audit-load-error" variant="error">
+              {loadError}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadToken((n) => n + 1)}
+            className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <AlertBanner id="audit-feedback" variant={feedback.variant}>
@@ -698,6 +739,7 @@ export function StockAuditPage() {
           onSaved={(savedAudit, message, openReviewAfter) => {
             setEditorState(null);
             setFeedback({ variant: 'success', text: message });
+            setReloadToken((n) => n + 1);
             if (openReviewAfter) {
               setReviewingAudit(savedAudit);
             }
@@ -720,10 +762,14 @@ export function StockAuditPage() {
                 variant: 'success',
                 text: `Refreshed stale snapshot(s) on ${target.auditReference}. Recount affected products — unaffected counts are preserved.`,
               });
+              setReloadToken((n) => n + 1);
             }
             setEditorState({ mode: 'edit', audit: target });
           }}
-          onApplied={(message) => setFeedback({ variant: 'success', text: message })}
+          onApplied={(message) => {
+            setFeedback({ variant: 'success', text: message });
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
 

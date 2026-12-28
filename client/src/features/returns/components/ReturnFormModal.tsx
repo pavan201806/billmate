@@ -1,18 +1,18 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { extractApiError } from '../../../lib/apiClient';
+import { generateIdempotencyKey, invoicesApi } from '../../billing/api/invoicesApi';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
-import {
-  getEffectiveInvoiceAccounting,
-  useInvoicePaymentStore,
-} from '../../payments/store/useInvoicePaymentStore';
-import { formatShortDate, getTodayDateKey } from '../../reports/utils/dateRangeUtils';
+import type { BillingHistoryInvoice } from '../../billing-history/types';
 import { toLocalDateKey } from '../../billing-history/utils/billingHistoryUtils';
+import { useProductStore } from '../../products/store/useProductStore';
+import { formatShortDate, getTodayDateKey } from '../../reports/utils/dateRangeUtils';
+import { returnsApi } from '../api/returnsApi';
 import {
   createReturnMetaSchema,
   RETURN_CONDITIONS,
   RETURN_REASONS,
 } from '../schemas/returnSchemas';
-import { useSalesReturnStore } from '../store/useSalesReturnStore';
-import type { ReturnItemCondition, ReturnReason } from '../types';
+import type { RefundRecord, ReturnItemCondition, ReturnReason, SalesReturnRecord } from '../types';
 import {
   allocateInvoiceLines,
   computeReturnLineAmounts,
@@ -24,6 +24,8 @@ import {
 interface ReturnFormModalProps {
   createdBy: string;
   canApplyRestock: boolean;
+  existingReturns: readonly SalesReturnRecord[];
+  refundLedger: readonly RefundRecord[];
   onClose: () => void;
   onSuccess: (message: string) => void;
 }
@@ -36,16 +38,32 @@ interface LineSelectionState {
 }
 
 export function ReturnFormModal({
-  createdBy,
   canApplyRestock,
+  existingReturns,
+  refundLedger,
   onClose,
   onSuccess,
 }: ReturnFormModalProps) {
-  const invoices = useInvoicePaymentStore((s) => s.invoices);
-  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
-  const returns = useSalesReturnStore((s) => s.returns);
-  const refundLedger = useSalesReturnStore((s) => s.refundLedger);
-  const createReturn = useSalesReturnStore((s) => s.createReturn);
+  const fetchProducts = useProductStore((s) => s.fetchProducts);
+  const returns = existingReturns;
+  const [invoices, setInvoices] = useState<BillingHistoryInvoice[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void invoicesApi
+      .listInvoices({ invoiceStatus: 'Active', page: 1, limit: 100 })
+      .then((res) => {
+        if (active) setInvoices(res.items);
+      })
+      .catch((err) => {
+        if (active) setErrorMessage(extractApiError(err).message);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string>('');
@@ -150,15 +168,10 @@ export function ReturnFormModal({
     });
 
     // Credit-note-first offset: reduce unpaid invoice balance BEFORE computing cash refund eligibility.
-    const effBefore = getEffectiveInvoiceAccounting(selectedInvoice, creditAdjustments);
-    const outstandingAdjustmentPaise = Math.min(
-      returnTotalPaise,
-      effBefore.effectiveBalanceDuePaise,
-    );
-    const outstandingAfterPaise = Math.max(
-      0,
-      effBefore.effectiveBalanceDuePaise - outstandingAdjustmentPaise,
-    );
+    // Backend returns already include effective balanceDuePaise reflecting prior credit adjustments.
+    const currentDuePaise = selectedInvoice.balanceDuePaise;
+    const outstandingAdjustmentPaise = Math.min(returnTotalPaise, currentDuePaise);
+    const outstandingAfterPaise = Math.max(0, currentDuePaise - outstandingAdjustmentPaise);
     const excessAboveUnpaidPaise = Math.max(0, returnTotalPaise - outstandingAdjustmentPaise);
 
     const paidPool = getRemainingPaidPoolForInvoice(selectedInvoice, refundLedger);
@@ -175,7 +188,7 @@ export function ReturnFormModal({
       availablePaidPoolPaise,
       eligibleRefundCapPaise: Math.min(excessAboveUnpaidPaise, availablePaidPoolPaise),
     };
-  }, [selectedInvoice, creditAdjustments, returns, refundLedger, lineStates]);
+  }, [selectedInvoice, returns, refundLedger, lineStates]);
 
   const updateLine = (productId: string, patch: Partial<LineSelectionState>) => {
     setErrorMessage(null);
@@ -193,8 +206,9 @@ export function ReturnFormModal({
     });
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage(null);
 
     if (!selectedInvoice) {
@@ -235,25 +249,40 @@ export function ReturnFormModal({
       return;
     }
 
-    const result = createReturn({
-      invoiceId: selectedInvoice.id,
-      returnDate: metaParsed.data.returnDate,
-      reason: metaParsed.data.reason,
-      notes: metaParsed.data.notes,
-      createdBy,
-      canApplyRestock,
-      items: selectedLines,
-    });
-
-    if (!result.ok || !result.salesReturn) {
-      setErrorMessage(result.error ?? 'Could not create sales return.');
-      return;
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
     }
-
-    onSuccess(
-      `Confirmed ${result.salesReturn.returnNumber} for ${result.salesReturn.invoiceNumber} (Refund status: ${result.salesReturn.refundStatus}).`,
-    );
-    onClose();
+    setIsSubmitting(true);
+    try {
+      const outcome = await returnsApi.createReturn(
+        {
+          invoiceId: selectedInvoice.id,
+          returnDate: metaParsed.data.returnDate,
+          reason: metaParsed.data.reason,
+          notes: metaParsed.data.notes,
+          items: selectedLines,
+        },
+        idempotencyKeyRef.current,
+      );
+      idempotencyKeyRef.current = null;
+      if (selectedLines.some((l) => l.restock)) {
+        void fetchProducts({
+          status: 'ACTIVE',
+          page: 1,
+          limit: 100,
+          sortBy: 'name',
+          sortOrder: 'asc',
+        });
+      }
+      onSuccess(
+        `Confirmed ${outcome.salesReturn.returnNumber} for ${outcome.salesReturn.invoiceNumber} (Refund status: ${outcome.salesReturn.refundStatus}).`,
+      );
+      onClose();
+    } catch (err) {
+      setErrorMessage(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

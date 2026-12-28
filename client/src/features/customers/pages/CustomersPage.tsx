@@ -4,10 +4,6 @@ import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
-import {
-  getCustomerEffectiveInvoiceDuesPaise,
-  useInvoicePaymentStore,
-} from '../../payments/store/useInvoicePaymentStore';
 import { CustomerDetailModal } from '../components/CustomerDetailModal';
 import { CustomerFormModal } from '../components/CustomerFormModal';
 import { CustomerStatusModal } from '../components/CustomerStatusModal';
@@ -49,8 +45,6 @@ export function CustomersPage() {
   const updateCustomerApi = useCustomerStore((s) => s.updateCustomerApi);
   const setCustomerStatusApi = useCustomerStore((s) => s.setCustomerStatusApi);
 
-  const invoices = useInvoicePaymentStore((s) => s.invoices);
-  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
   const hasPermission = useAuthStore((s) => s.hasPermission);
 
   // Reuse existing RBAC permission ("Create bills & search customers") — no new permission invented.
@@ -100,16 +94,6 @@ export function CustomersPage() {
   const reloadCustomers = useCallback(async () => {
     await fetchCustomers(currentQuery);
   }, [fetchCustomers, currentQuery]);
-
-  const totalInvoiceDuesNetPaise = useMemo(() => {
-    if (creditAdjustments.length === 0) return 0;
-    return customers
-      .filter((c) => c.status === 'Active')
-      .reduce(
-        (sum, c) => sum + getCustomerEffectiveInvoiceDuesPaise(c.id, invoices, creditAdjustments),
-        0,
-      );
-  }, [customers, invoices, creditAdjustments]);
 
   const totalPages = Math.max(1, pagination.totalPages);
   const safePage = Math.min(currentPage, totalPages);
@@ -309,12 +293,7 @@ export function CustomersPage() {
             </span>
           </div>
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            Opening balances recorded
-            {creditAdjustments.length > 0 && (
-              <span className="block text-on-info-container tabular-nums">
-                Live invoice dues (net of returns): {formatPaiseToINR(totalInvoiceDuesNetPaise)}
-              </span>
-            )}
+            Opening balances + active invoice dues
           </span>
         </article>
       </section>

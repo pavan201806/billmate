@@ -81,7 +81,6 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
     path: '/collections',
     icon: 'account_balance_wallet',
     requiredPermission: 'payments:record',
-    badge: '12',
   },
   {
     id: 'reports-analytics',

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { extractApiError } from '../../../lib/apiClient';
 import { useProductStore } from '../../products/store/useProductStore';
 import { getTodayDateKey } from '../../reports/utils/dateRangeUtils';
+import { stockAuditsApi } from '../api/stockAuditsApi';
 import { auditMetaSchema, parsePhysicalCountInput } from '../schemas/stockAuditSchemas';
-import { useStockAuditStore } from '../store/useStockAuditStore';
 import type { AuditLineStatus, StockAuditRecord } from '../types';
 import { calculateLineDifference, getAuditLineStatus } from '../utils/stockAuditCalculations';
 
@@ -21,16 +22,22 @@ const LINE_STATUS_BADGE: Record<AuditLineStatus, string> = {
   Excess: 'bg-warning-container text-on-warning-container',
 };
 
-export function AuditEditorModal({
-  mode,
-  audit,
-  actorName,
-  onClose,
-  onSaved,
-}: AuditEditorModalProps) {
+export function AuditEditorModal({ mode, audit, onClose, onSaved }: AuditEditorModalProps) {
   const products = useProductStore((s) => s.products);
-  const createAudit = useStockAuditStore((s) => s.createAudit);
-  const updateDraftCounts = useStockAuditStore((s) => s.updateDraftCounts);
+  const fetchProducts = useProductStore((s) => s.fetchProducts);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (mode === 'create') {
+      void fetchProducts({
+        status: 'ACTIVE',
+        page: 1,
+        limit: 100,
+        sortBy: 'name',
+        sortOrder: 'asc',
+      });
+    }
+  }, [mode, fetchProducts]);
 
   const activeProducts = useMemo(() => products.filter((p) => p.status === 'Active'), [products]);
 
@@ -115,7 +122,8 @@ export function AuditEditorModal({
     }
   };
 
-  const persist = (openReviewAfter: boolean) => {
+  const persist = async (openReviewAfter: boolean) => {
+    if (isSubmitting) return;
     setErrorMessage(null);
     const metaParsed = auditMetaSchema.safeParse({ auditDate, title, notes });
     if (!metaParsed.success) {
@@ -150,54 +158,49 @@ export function AuditEditorModal({
       }
     }
 
-    if (mode === 'create') {
-      const result = createAudit({
-        auditDate: metaParsed.data.auditDate,
-        title: metaParsed.data.title,
-        notes: metaParsed.data.notes,
-        createdBy: actorName,
-        items: displayLines.map((l) => ({
-          ...l,
-          physicalQuantity: parsedCounts[l.productId],
-        })),
-      });
-      if (!result.ok || !result.audit) {
-        setErrorMessage(result.error ?? 'Could not create audit.');
+    setIsSubmitting(true);
+    try {
+      if (mode === 'create') {
+        const created = await stockAuditsApi.createAudit({
+          auditDate: metaParsed.data.auditDate,
+          title: metaParsed.data.title,
+          notes: metaParsed.data.notes,
+          items: displayLines.map((l) => ({
+            productId: l.productId,
+            physicalQuantity: parsedCounts[l.productId],
+          })),
+        });
+        onSaved(
+          created,
+          `Saved draft audit ${created.auditReference}. No stock has been changed yet.`,
+          openReviewAfter,
+        );
         return;
       }
-      onSaved(
-        result.audit,
-        `Saved draft audit ${result.audit.auditReference}. No stock has been changed yet.`,
-        openReviewAfter,
-      );
-      return;
-    }
 
-    if (!audit) return;
+      if (!audit) return;
 
-    const result = updateDraftCounts(
-      audit.id,
-      {
+      const updated = await stockAuditsApi.updateDraftAudit(audit.id, {
         auditDate: metaParsed.data.auditDate,
         title: metaParsed.data.title,
         notes: metaParsed.data.notes,
-      },
-      parsedCounts,
-    );
-    if (!result.ok || !result.audit) {
-      setErrorMessage(result.error ?? 'Could not update draft audit.');
-      return;
+        counts: parsedCounts,
+      });
+      onSaved(
+        updated,
+        `Updated counts for ${updated.auditReference}. No stock has been changed yet.`,
+        openReviewAfter,
+      );
+    } catch (err) {
+      setErrorMessage(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
     }
-    onSaved(
-      result.audit,
-      `Updated counts for ${result.audit.auditReference}. No stock has been changed yet.`,
-      openReviewAfter,
-    );
   };
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    persist(false);
+    void persist(false);
   };
 
   return (

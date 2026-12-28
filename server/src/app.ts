@@ -1,6 +1,7 @@
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
 import { env, getAllowedOrigins, parseTrustProxySetting } from './config/env';
 import { getDatabaseStatus, type DatabaseStatus } from './database/mongoose';
@@ -9,16 +10,51 @@ import { createAuthRouter, type AuthRouterDeps } from './modules/auth';
 import { createCustomersRouter, type CustomersRouterDeps } from './modules/customers';
 import { createInvoicesRouter, type InvoicesRouterDeps } from './modules/invoices';
 import {
+  createCollectionsRouter,
+  createPaymentsRouter,
+  type PaymentsRouterDeps,
+} from './modules/payments';
+import {
   createCategoriesRouter,
   createProductsRouter,
   type ProductsRouterDeps,
 } from './modules/products';
+import { createPurchasesRouter, type PurchasesRouterDeps } from './modules/purchases';
+import {
+  createDashboardRouter,
+  createReportsRouter,
+  type ReportsRouterDeps,
+} from './modules/reports/reports.routes';
+import {
+  createRefundsRouter,
+  createReturnsRouter,
+  type ReturnsRouterDeps,
+} from './modules/returns';
+import {
+  createAdminSessionsRouter,
+  createAuditLogsRouter,
+  createSettingsRouter,
+  type SettingsRouterDeps,
+} from './modules/settings/settings.routes';
+import { createStaffRouter, type StaffRouterDeps } from './modules/staff/staff.routes';
+import {
+  createStockAdjustmentsRouter,
+  createStockAuditsRouter,
+  type StockAuditsRouterDeps,
+} from './modules/stock-audits';
 
 export interface CreateAppOptions {
   auth?: AuthRouterDeps;
   products?: ProductsRouterDeps;
   customers?: CustomersRouterDeps;
   invoices?: InvoicesRouterDeps;
+  payments?: PaymentsRouterDeps;
+  purchases?: PurchasesRouterDeps;
+  returns?: ReturnsRouterDeps;
+  stockAudits?: StockAuditsRouterDeps;
+  staff?: StaffRouterDeps;
+  settings?: SettingsRouterDeps;
+  reports?: ReportsRouterDeps;
   registerExtraRoutes?: (app: Express) => void;
   databaseStatusProvider?: () => DatabaseStatus;
   /**
@@ -55,6 +91,19 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
   );
   application.use(cookieParser());
   application.use(express.json({ limit: '1mb' }));
+
+  const globalApiLimiter = rateLimit({
+    windowMs: 60_000,
+    max: 600,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => req.path === '/health' || req.path === '/ready',
+    message: {
+      success: false,
+      error: { code: 'RATE_LIMITED', message: 'Too many requests. Please slow down.' },
+    },
+  });
+  application.use('/api', globalApiLimiter);
 
   // Liveness endpoint (preserved contract — reports process health).
   application.get('/api/health', (_req: Request, res: Response) => {
@@ -109,6 +158,60 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
     allowedOriginsProvider: options.invoices?.allowedOriginsProvider ?? allowedOriginsProvider,
   };
   application.use('/api/v1/invoices', createInvoicesRouter(invoicesDeps));
+
+  const paymentsDeps: PaymentsRouterDeps = {
+    ...options.payments,
+    authRepo: options.payments?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.payments?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/payments', createPaymentsRouter(paymentsDeps));
+  application.use('/api/v1/collections', createCollectionsRouter(paymentsDeps));
+
+  const purchasesDeps: PurchasesRouterDeps = {
+    ...options.purchases,
+    authRepo: options.purchases?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.purchases?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/purchases', createPurchasesRouter(purchasesDeps));
+
+  const stockAuditsDeps: StockAuditsRouterDeps = {
+    ...options.stockAudits,
+    authRepo: options.stockAudits?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.stockAudits?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/stock-audits', createStockAuditsRouter(stockAuditsDeps));
+  application.use('/api/v1/stock-adjustments', createStockAdjustmentsRouter(stockAuditsDeps));
+
+  const returnsDeps: ReturnsRouterDeps = {
+    ...options.returns,
+    authRepo: options.returns?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.returns?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/returns', createReturnsRouter(returnsDeps));
+  application.use('/api/v1/refunds', createRefundsRouter(returnsDeps));
+
+  const staffDeps: StaffRouterDeps = {
+    ...options.staff,
+    authRepo: options.staff?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.staff?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/staff', createStaffRouter(staffDeps));
+
+  const settingsDeps: SettingsRouterDeps = {
+    ...options.settings,
+    authRepo: options.settings?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.settings?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/settings', createSettingsRouter(settingsDeps));
+  application.use('/api/v1/audit-logs', createAuditLogsRouter(settingsDeps));
+  application.use('/api/v1/admin', createAdminSessionsRouter(settingsDeps));
+
+  const reportsDeps: ReportsRouterDeps = {
+    ...options.reports,
+    authRepo: options.reports?.authRepo ?? options.auth?.repo,
+  };
+  application.use('/api/v1/dashboard', createDashboardRouter(reportsDeps));
+  application.use('/api/v1/reports', createReportsRouter(reportsDeps));
 
   if (options.registerExtraRoutes) {
     options.registerExtraRoutes(application);

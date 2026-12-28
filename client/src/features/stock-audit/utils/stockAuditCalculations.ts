@@ -1,10 +1,34 @@
+import type { Product } from '../../products/types';
 import type {
   AuditDashboardSummary,
   AuditLineStatus,
   AuditLineSummary,
+  StaleStockItem,
   StockAuditItemSnapshot,
   StockAuditRecord,
 } from '../types';
+
+export const detectStaleAuditItems = (
+  audit: Pick<StockAuditRecord, 'items'>,
+  products: readonly Product[],
+): StaleStockItem[] => {
+  const stale: StaleStockItem[] = [];
+  for (const item of audit.items) {
+    const live = products.find((p) => p.id === item.productId);
+    if (!live) continue;
+    if (live.availableStock !== item.systemQuantity) {
+      stale.push({
+        productId: item.productId,
+        productName: item.productName,
+        sku: item.sku,
+        unit: item.unit,
+        snapshotQty: item.systemQuantity,
+        currentQty: live.availableStock,
+      });
+    }
+  }
+  return stale;
+};
 
 export const calculateLineDifference = (
   item: Pick<StockAuditItemSnapshot, 'systemQuantity' | 'physicalQuantity'>,

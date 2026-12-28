@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { extractApiError } from '../../../lib/apiClient';
 import { formatPaiseToINR, parseRupeesToPaise } from '../../billing/utils/billingCalculations';
 import { useProductStore } from '../../products/store/useProductStore';
 import { getTodayDateKey } from '../../reports/utils/dateRangeUtils';
+import { purchasesApi } from '../api/purchasesApi';
 import { createPurchaseFormSchema } from '../schemas/purchaseSchemas';
-import { usePurchaseStore } from '../store/usePurchaseStore';
 import { calculatePurchaseTotals } from '../utils/purchaseCalculations';
 
 interface DraftLine {
@@ -26,9 +27,14 @@ interface CreatePurchaseModalProps {
 const paiseToInputString = (paise: number): string =>
   (Math.round(paise) / 100).toFixed(2).replace(/\.00$/, '');
 
-export function CreatePurchaseModal({ createdBy, onClose, onSuccess }: CreatePurchaseModalProps) {
+export function CreatePurchaseModal({ onClose, onSuccess }: CreatePurchaseModalProps) {
   const products = useProductStore((s) => s.products);
-  const createPurchase = usePurchaseStore((s) => s.createPurchase);
+  const fetchProducts = useProductStore((s) => s.fetchProducts);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    void fetchProducts({ status: 'ACTIVE', page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc' });
+  }, [fetchProducts]);
 
   const activeProducts = useMemo(() => products.filter((p) => p.status === 'Active'), [products]);
 
@@ -145,8 +151,9 @@ export function CreatePurchaseModal({ createdBy, onClose, onSuccess }: CreatePur
     setLines((prev) => prev.filter((l) => l.productId !== productId));
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setFieldErrors({});
     setErrorMessage(null);
 
@@ -214,29 +221,34 @@ export function CreatePurchaseModal({ createdBy, onClose, onSuccess }: CreatePur
       return;
     }
 
-    const result = createPurchase({
-      supplierName: parsed.data.supplierName,
-      supplierPhone: parsed.data.supplierPhone,
-      supplierEmail: parsed.data.supplierEmail,
-      supplierInvoiceRef: parsed.data.supplierInvoiceRef,
-      purchaseDate: parsed.data.purchaseDate,
-      discountPaise,
-      amountPaidPaise,
-      initialStatus: parsed.data.initialStatus,
-      notes: parsed.data.notes,
-      createdBy,
-      items: validatedLines,
-    });
+    setIsSubmitting(true);
+    try {
+      const created = await purchasesApi.createPurchase({
+        supplierName: parsed.data.supplierName,
+        supplierPhone: parsed.data.supplierPhone,
+        supplierEmail: parsed.data.supplierEmail,
+        supplierInvoiceRef: parsed.data.supplierInvoiceRef,
+        purchaseDate: parsed.data.purchaseDate,
+        discountPaise,
+        amountPaidPaise,
+        initialStatus: parsed.data.initialStatus,
+        notes: parsed.data.notes,
+        items: validatedLines.map((l) => ({
+          productId: l.productId,
+          quantityOrdered: l.quantityOrdered,
+          unitPurchasePricePaise: l.unitPurchasePricePaise,
+        })),
+      });
 
-    if (!result.ok || !result.purchase) {
-      setErrorMessage(result.error ?? 'Could not create purchase record.');
-      return;
+      onSuccess(
+        `Created ${created.purchaseReference} (${created.stockStatus}). Stock will increase only when received.`,
+      );
+      onClose();
+    } catch (err) {
+      setErrorMessage(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    onSuccess(
-      `Created ${result.purchase.purchaseReference} (${result.purchase.stockStatus}). Stock will increase only when received.`,
-    );
-    onClose();
   };
 
   return (

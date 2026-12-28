@@ -1,13 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { extractApiError } from '../../../lib/apiClient';
 import type { RoleKey } from '../../../types/auth';
+import { staffApi } from '../api/staffApi';
 import { ROLE_KEYS, ROLE_LABELS } from '../constants/rolePermissions';
 import { staffFormSchema } from '../schemas/staffSchemas';
-import { isLastActiveOwner, isSameActor, useStaffStore } from '../store/useStaffStore';
+import { isLastActiveOwner, isSameActor } from '../utils/staffHelpers';
 import type { CurrentActorContext, StaffAccountStatus, StaffMember } from '../types';
 
 interface StaffFormModalProps {
   mode: 'add' | 'edit';
   member?: StaffMember;
+  staffList: readonly StaffMember[];
   currentActor: CurrentActorContext | null;
   onClose: () => void;
   onSuccess: (message: string) => void;
@@ -16,13 +19,13 @@ interface StaffFormModalProps {
 export function StaffFormModal({
   mode,
   member,
+  staffList,
   currentActor,
   onClose,
   onSuccess,
 }: StaffFormModalProps) {
-  const staff = useStaffStore((s) => s.staff);
-  const addStaff = useStaffStore((s) => s.addStaff);
-  const updateStaff = useStaffStore((s) => s.updateStaff);
+  const staff = staffList;
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [name, setName] = useState(member?.name ?? '');
   const [username, setUsername] = useState(member?.username ?? '');
@@ -46,8 +49,9 @@ export function StaffFormModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setFieldErrors({});
     setFormError(null);
 
@@ -73,56 +77,42 @@ export function StaffFormModal({
       return;
     }
 
-    if (mode === 'add') {
-      const result = addStaff(
-        {
-          name: parsed.data.name,
-          username: parsed.data.username,
-          email: parsed.data.email,
-          phone: parsed.data.phone,
-          role: parsed.data.role,
-        },
-        currentActor,
-      );
+    if (mode === 'add' && !parsed.data.phone) {
+      setFieldErrors({ phone: 'Enter a valid 10-digit Indian mobile number.' });
+      setFormError('Phone number is required to create a staff account.');
+      return;
+    }
 
-      if (!result.ok) {
-        if (result.field) {
-          setFieldErrors({ [result.field]: result.error ?? 'Invalid value.' });
-        }
-        setFormError(result.error ?? 'Could not add staff member.');
+    setIsSubmitting(true);
+    try {
+      if (mode === 'add') {
+        const created = await staffApi.createStaff({
+          fullName: parsed.data.name,
+          username: parsed.data.username,
+          email: parsed.data.email || undefined,
+          phone: parsed.data.phone!,
+          role: parsed.data.role,
+        });
+        onSuccess(`Added "${created.fullName}" (@${created.username}).`);
+        onClose();
         return;
       }
 
-      onSuccess(`Added "${result.member?.name}" (mock directory only — no account created yet).`);
-      onClose();
-      return;
-    }
+      if (!member) return;
 
-    if (!member) return;
-
-    const result = updateStaff(
-      member.id,
-      {
-        name: parsed.data.name,
-        username: parsed.data.username,
-        email: parsed.data.email,
-        phone: parsed.data.phone,
+      const updated = await staffApi.updateStaff(member.id, {
+        fullName: parsed.data.name,
+        email: parsed.data.email || undefined,
+        phone: parsed.data.phone || undefined,
         role: parsed.data.role,
-        status: parsed.data.status,
-      },
-      currentActor,
-    );
-
-    if (!result.ok) {
-      if (result.field) {
-        setFieldErrors({ [result.field]: result.error ?? 'Invalid value.' });
-      }
-      setFormError(result.error ?? 'Could not update staff member.');
-      return;
+      });
+      onSuccess(`Updated "${updated.fullName}" (@${updated.username}).`);
+      onClose();
+    } catch (err) {
+      setFormError(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
     }
-
-    onSuccess(`Updated "${result.member?.name}" in the local staff directory.`);
-    onClose();
   };
 
   return (
@@ -149,7 +139,7 @@ export function StaffFormModal({
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
               {mode === 'add'
-                ? 'Add a staff profile to the frontend mock directory.'
+                ? 'Provision a new staff account in this business.'
                 : 'Update staff contact details and assigned role.'}
             </p>
           </div>
@@ -187,8 +177,8 @@ export function StaffFormModal({
               info
             </span>
             <span>
-              Passwords are <strong>not</strong> collected or stored here. Invite emails and
-              temporary password setup require backend staff-provisioning APIs (deferred).
+              Accounts are provisioned with a secure generated temporary password. Staff can set
+              their own password via Forgot Password or Change Password after sign-in.
             </span>
           </div>
 
@@ -260,7 +250,7 @@ export function StaffFormModal({
                 htmlFor="staff-phone"
                 className="font-label text-label-md text-light-on-surface"
               >
-                Phone <span className="text-light-on-surface-variant font-normal">(optional)</span>
+                Phone <span className="text-light-error">*</span>
               </label>
               <input
                 id="staff-phone"

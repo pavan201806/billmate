@@ -1,34 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
+import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
-import { useCustomerStore } from '../../customers/store/useCustomerStore';
-import { useInvoicePaymentStore } from '../../payments/store/useInvoicePaymentStore';
-import { useProductStore } from '../../products/store/useProductStore';
-import { ChannelAndProductsCard } from '../components/ChannelAndProductsCard';
-import { CollectionTrendCard } from '../components/CollectionTrendCard';
-import { CustomerAnalyticsCard } from '../components/CustomerAnalyticsCard';
+import {
+  reportsApi,
+  type CollectionsReportDTO,
+  type CustomerReportItemDTO,
+  type InventoryReportItemDTO,
+  type OutstandingReportItemDTO,
+  type ReportExportType,
+  type SalesReportDTO,
+} from '../api/reportsApi';
 import { DateRangeFilterBar } from '../components/DateRangeFilterBar';
-import { DetailedReportTabs } from '../components/DetailedReportTabs';
-import { InventoryAnalyticsCard } from '../components/InventoryAnalyticsCard';
-import { PaymentAnalyticsCard } from '../components/PaymentAnalyticsCard';
-import { SalesTrendCard } from '../components/SalesTrendCard';
-import type { DateRangePreset, ReportTabKey } from '../types';
+import type { DateRangePreset } from '../types';
 import { getTodayDateKey, resolveDateRange, toDateKeyFromParts } from '../utils/dateRangeUtils';
-import { computeReportsSnapshot } from '../utils/reportCalculations';
-import { buildReportCsv, downloadCsvFile } from '../utils/reportCsvExport';
 
 export function ReportsAnalyticsPage() {
   const business = useAuthStore((s) => s.business);
   const hasPermission = useAuthStore((s) => s.hasPermission);
-  const canExportReports = hasPermission('reports:export');
-
-  const invoices = useInvoicePaymentStore((s) => s.invoices);
-  const payments = useInvoicePaymentStore((s) => s.payments);
-  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
-  const products = useProductStore((s) => s.products);
-  const customers = useCustomerStore((s) => s.customers);
+  const canViewFinancials = hasPermission('reports:export');
 
   const todayKey = useMemo(() => getTodayDateKey(), []);
   const defaultFrom = useMemo(() => {
@@ -37,9 +30,46 @@ export function ReportsAnalyticsPage() {
   }, []);
 
   const [preset, setPreset] = useState<DateRangePreset>('this_month');
-  const [customFrom, setCustomFrom] = useState<string>(defaultFrom);
-  const [customTo, setCustomTo] = useState<string>(todayKey);
-  const [activeTab, setActiveTab] = useState<ReportTabKey>('sales');
+  const [customFrom, setCustomFrom] = useState(defaultFrom);
+  const [customTo, setCustomTo] = useState(todayKey);
+  const [activeTab, setActiveTab] = useState<ReportExportType>(
+    canViewFinancials ? 'sales' : 'inventory',
+  );
+
+  const [sales, setSales] = useState<SalesReportDTO | null>(null);
+  const [collections, setCollections] = useState<CollectionsReportDTO | null>(null);
+  const [outstanding, setOutstanding] = useState<{
+    totalOutstandingPaise: number;
+    items: OutstandingReportItemDTO[];
+  } | null>(null);
+  const [purchases, setPurchases] = useState<{
+    totalPurchaseValuePaise: number;
+    trend: Array<{ dateKey: string; count: number; totalValuePaise: number }>;
+  } | null>(null);
+  const [customersReport, setCustomersReport] = useState<CustomerReportItemDTO[]>([]);
+  const [productsReport, setProductsReport] = useState<
+    Array<{
+      productId: string;
+      sku: string;
+      productName: string;
+      category: string;
+      quantitySold: number;
+      quantityReturned: number;
+      grossSalesPaise: number;
+      returnCreditsPaise: number;
+      netSalesPaise: number;
+    }>
+  >([]);
+  const [inventoryReport, setInventoryReport] = useState<{
+    totalActiveSkus: number;
+    totalUnitsInStock: number;
+    lowStockCount: number;
+    outOfStockCount: number;
+    items: InventoryReportItemDTO[];
+  } | null>(null);
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
 
   const resolvedRange = useMemo(
@@ -47,69 +77,76 @@ export function ReportsAnalyticsPage() {
     [preset, customFrom, customTo, todayKey],
   );
 
-  const snapshot = useMemo(
-    () =>
-      computeReportsSnapshot(
-        invoices,
-        payments,
-        products,
-        customers,
-        resolvedRange,
-        creditAdjustments,
-      ),
-    [invoices, payments, products, customers, resolvedRange, creditAdjustments],
-  );
+  const loadReports = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const invRes = await reportsApi.getInventoryReport();
+      setInventoryReport(invRes);
 
-  const activeTabRowCount = useMemo(() => {
-    switch (activeTab) {
-      case 'sales':
-        return snapshot.sales.activeInvoicesInRange.length;
-      case 'collection':
-        return snapshot.payments.paymentsInRange.length;
-      case 'outstanding':
-        return snapshot.customers.outstandingRows.length;
-      case 'product':
-        return snapshot.inventory.productSalesRows.length;
+      if (canViewFinancials) {
+        const [salesRes, colRes, outRes, purRes, prodRes, custRes] = await Promise.all([
+          reportsApi.getSalesReport(resolvedRange.from, resolvedRange.to),
+          reportsApi.getCollectionsReport(resolvedRange.from, resolvedRange.to),
+          reportsApi.getOutstandingReport(),
+          reportsApi.getPurchasesReport(resolvedRange.from, resolvedRange.to),
+          reportsApi.getProductsReport(resolvedRange.from, resolvedRange.to),
+          reportsApi.getCustomersReport(resolvedRange.from, resolvedRange.to),
+        ]);
+        setSales(salesRes);
+        setCollections(colRes);
+        setOutstanding(outRes);
+        setPurchases(purRes);
+        setProductsReport(prodRes.items);
+        setCustomersReport(custRes.items);
+      } else {
+        setSales(null);
+        setCollections(null);
+        setOutstanding(null);
+        setPurchases(null);
+        setProductsReport([]);
+        setCustomersReport([]);
+      }
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
+    } finally {
+      setIsLoading(false);
     }
-  }, [activeTab, snapshot]);
+  }, [canViewFinancials, resolvedRange.from, resolvedRange.to]);
 
-  const handlePresetChange = (next: DateRangePreset) => {
-    setPreset(next);
-    setExportMessage(null);
-  };
+  useEffect(() => {
+    void loadReports();
+  }, [loadReports]);
 
-  const handleExportCsv = () => {
-    const { filename, csvContent, rowCount } = buildReportCsv(snapshot, activeTab);
-    if (rowCount === 0) {
-      setExportMessage('No rows available to export for the selected range.');
-      return;
+  const handleExportCsv = async () => {
+    try {
+      const blob = await reportsApi.exportCsv(activeTab, resolvedRange.from, resolvedRange.to);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `billmate-${activeTab}-${resolvedRange.from}-to-${resolvedRange.to}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setExportMessage(`Exported ${activeTab} CSV (${resolvedRange.from} to ${resolvedRange.to}).`);
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
     }
-    downloadCsvFile(filename, csvContent);
-    setExportMessage(`Exported ${rowCount} row${rowCount === 1 ? '' : 's'} to ${filename}.`);
-  };
-
-  const handlePrint = () => {
-    window.print();
   };
 
   return (
     <PageContainer>
       <PageHeader
         title="Reports & Business Analytics"
-        subtitle={`Sales performance, collections, customer contributions, and inventory status${business?.name ? ` for ${business.name}` : ''}`}
+        subtitle={`Live MongoDB aggregations${business?.name ? ` for ${business.name}` : ''}`}
         actions={
           <div className="flex flex-wrap items-center gap-gutter-sm print:hidden">
-            {canExportReports && (
+            {canViewFinancials && (
               <button
                 type="button"
-                onClick={handleExportCsv}
-                disabled={activeTabRowCount === 0}
-                title={
-                  activeTabRowCount === 0
-                    ? 'No rows in the active report tab for this date range'
-                    : 'Download active report tab as CSV'
-                }
-                className="inline-flex items-center justify-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low font-label text-label-lg transition-colors duration-state-change whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                onClick={() => void handleExportCsv()}
+                className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low font-label text-label-lg whitespace-nowrap"
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   download
@@ -117,11 +154,10 @@ export function ReportsAnalyticsPage() {
                 <span>Export CSV</span>
               </button>
             )}
-
             <button
               type="button"
-              onClick={handlePrint}
-              className="inline-flex items-center justify-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-lg transition-colors duration-state-change whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-lg whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 print
@@ -132,211 +168,459 @@ export function ReportsAnalyticsPage() {
         }
       />
 
-      {/* Explicit preview data notice */}
-      <div
-        role="note"
-        className="px-gutter-md py-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-center justify-between gap-gutter-sm flex-wrap"
-      >
-        <div className="flex items-center gap-gutter-sm">
-          <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
-            info
-          </span>
-          <span className="font-body text-body-sm">
-            <strong>Preview analytics:</strong> Metrics are computed live from in-memory BillMate
-            stores (mock data). Sales use invoice dates, collections use payment dates, and
-            cancelled invoices are excluded.
-          </span>
-        </div>
-        {exportMessage && (
-          <span
-            role="status"
-            data-testid="export-status-message"
-            className="font-label text-label-sm text-on-success-container bg-success-container px-gutter-sm py-0.5 rounded-full"
-          >
-            {exportMessage}
-          </span>
-        )}
-      </div>
+      {exportMessage && (
+        <AlertBanner id="report-export-msg" variant="success">
+          {exportMessage}
+        </AlertBanner>
+      )}
 
-      {/* Date Range Filter Bar */}
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[200px]">
+            <AlertBanner id="reports-load-error" variant="error">
+              {loadError}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadReports()}
+            className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       <DateRangeFilterBar
         preset={preset}
         customFrom={customFrom}
         customTo={customTo}
         resolvedRange={resolvedRange}
-        onPresetChange={handlePresetChange}
-        onCustomFromChange={(val) => {
-          setCustomFrom(val);
+        onPresetChange={(p) => {
+          setPreset(p);
           setExportMessage(null);
         }}
-        onCustomToChange={(val) => {
-          setCustomTo(val);
+        onCustomFromChange={(v) => {
+          setCustomFrom(v);
+          setExportMessage(null);
+        }}
+        onCustomToChange={(v) => {
+          setCustomTo(v);
           setExportMessage(null);
         }}
       />
 
-      {/* 5 Financial Summary KPI Cards */}
-      <section
-        aria-label="Financial summary"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-gutter-md items-stretch"
+      {canViewFinancials && sales && collections && (
+        <section
+          aria-label="Sales and collections summary"
+          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md"
+        >
+          <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              Gross Sales
+            </span>
+            <span className="font-headline text-headline-lg tabular-nums">
+              {formatPaiseToINR(sales.summary.grossSalesPaise)}
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+              {sales.summary.totalInvoices} active invoice(s)
+            </span>
+          </article>
+          <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              Return Credits
+            </span>
+            <span className="font-headline text-headline-lg text-light-error tabular-nums">
+              {formatPaiseToINR(sales.summary.returnCreditsPaise)}
+            </span>
+          </article>
+          <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              Net Sales
+            </span>
+            <span className="font-headline text-headline-lg text-light-primary tabular-nums">
+              {formatPaiseToINR(sales.summary.netSalesPaise)}
+            </span>
+          </article>
+          <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface-variant">
+              Collected / Outgoing Refunds
+            </span>
+            <span className="font-headline text-headline-md text-on-success-container tabular-nums">
+              {formatPaiseToINR(collections.totalCollectedPaise)}
+            </span>
+            <span className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+              Refunds (separate): {formatPaiseToINR(collections.outgoingRefundsPaise)}
+            </span>
+          </article>
+        </section>
+      )}
+
+      {/* Tabs */}
+      <div
+        role="tablist"
+        aria-label="Report views"
+        className="bg-light-surface border border-light-outline-variant rounded-md px-gutter-md shadow-sm flex items-center gap-gutter-lg overflow-x-auto"
       >
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
-          <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Total Sales
-            </span>
-            <span className="w-8 h-8 rounded bg-light-primary-tint text-light-on-primary-tint inline-flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                trending_up
-              </span>
-            </span>
-          </div>
-          <span
-            data-testid="kpi-total-sales"
-            className="font-headline text-headline-md text-light-on-surface tabular-nums"
-          >
-            {formatPaiseToINR(snapshot.sales.totalSalesPaise)}
-          </span>
-          <span className="font-body text-body-sm text-light-on-surface-variant">
-            Active billed (excl. cancelled)
-          </span>
-        </div>
-
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
-          <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Amount Collected
-            </span>
-            <span className="w-8 h-8 rounded bg-success-container text-on-success-container inline-flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                payments
-              </span>
-            </span>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span
-              data-testid="kpi-total-collected"
-              className="font-headline text-headline-md text-on-success-container tabular-nums"
-            >
-              {formatPaiseToINR(snapshot.sales.totalCollectedPaise)}
-            </span>
-          </div>
-          <span className="font-body text-body-sm text-light-on-surface-variant">
-            {snapshot.payments.paymentsInRange.length}{' '}
-            {snapshot.payments.paymentsInRange.length === 1 ? 'receipt' : 'receipts'} by payment
-            date
-          </span>
-        </div>
-
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
-          <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Outstanding Balance
-            </span>
-            <span className="w-8 h-8 rounded bg-warning-container text-on-warning-container inline-flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                account_balance_wallet
-              </span>
-            </span>
-          </div>
-          <span
-            data-testid="kpi-total-outstanding"
-            className="font-headline text-headline-md text-on-warning-container tabular-nums"
-          >
-            {formatPaiseToINR(snapshot.sales.totalOutstandingPaise)}
-          </span>
-          <span className="font-body text-body-sm text-light-on-surface-variant">
-            Unpaid on period invoices ({snapshot.customers.customersWithDuesCount} customer
-            {snapshot.customers.customersWithDuesCount === 1 ? '' : 's'})
-          </span>
-        </div>
-
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
-          <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Total Invoices
-            </span>
-            <span className="w-8 h-8 rounded bg-info-container text-on-info-container inline-flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                receipt_long
-              </span>
-            </span>
-          </div>
-          <span
-            data-testid="kpi-total-invoices"
-            className="font-headline text-headline-md text-light-on-surface tabular-nums"
-          >
-            {snapshot.sales.totalInvoices}
-          </span>
-          <span className="font-body text-body-sm text-light-on-surface-variant">
-            {snapshot.payments.paidCount} Paid •{' '}
-            {snapshot.payments.partialCount + snapshot.payments.pendingCount} Due
-            {snapshot.sales.cancelledExcludedCount > 0
-              ? ` (${snapshot.sales.cancelledExcludedCount} cancelled excl.)`
-              : ''}
-          </span>
-        </div>
-
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
-          <div className="flex items-center justify-between gap-gutter-sm">
-            <span className="font-label text-label-md text-light-on-surface-variant">
-              Average Invoice Value
-            </span>
-            <span className="w-8 h-8 rounded bg-light-surface-container text-light-on-surface-variant inline-flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                analytics
-              </span>
-            </span>
-          </div>
-          <span
-            data-testid="kpi-avg-invoice"
-            className="font-headline text-headline-md text-light-on-surface tabular-nums"
-          >
-            {formatPaiseToINR(snapshot.sales.averageInvoiceValuePaise)}
-          </span>
-          <span className="font-body text-body-sm text-light-on-surface-variant">
-            Across active billed invoices
-          </span>
-        </div>
-      </section>
-
-      {/* Sales Analytics Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
-        <div className="lg:col-span-7 min-w-0">
-          <SalesTrendCard sales={snapshot.sales} rangeLabel={resolvedRange.label} />
-        </div>
-        <div className="lg:col-span-5 min-w-0">
-          <ChannelAndProductsCard
-            sales={snapshot.sales}
-            productSalesRows={snapshot.inventory.productSalesRows}
-          />
-        </div>
+        {canViewFinancials && (
+          <>
+            {(
+              [
+                ['sales', 'Sales Trend'],
+                ['collections', 'Collections'],
+                ['outstanding', 'Outstanding'],
+                ['purchases', 'Purchases'],
+                ['products', 'Product Sales'],
+                ['customers', 'Customers'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === key}
+                onClick={() => setActiveTab(key)}
+                className={`py-3 border-b-2 font-label text-label-lg whitespace-nowrap ${
+                  activeTab === key
+                    ? 'border-light-primary text-light-primary'
+                    : 'border-transparent text-light-on-surface-variant'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </>
+        )}
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'inventory'}
+          onClick={() => setActiveTab('inventory')}
+          className={`py-3 border-b-2 font-label text-label-lg whitespace-nowrap ${
+            activeTab === 'inventory'
+              ? 'border-light-primary text-light-primary'
+              : 'border-transparent text-light-on-surface-variant'
+          }`}
+        >
+          Inventory Stock
+        </button>
       </div>
 
-      {/* Payment Analytics Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch">
-        <PaymentAnalyticsCard
-          payments={snapshot.payments}
-          totalSalesPaise={snapshot.sales.totalSalesPaise}
-        />
-        <CollectionTrendCard sales={snapshot.sales} />
-      </div>
-
-      {/* Customer & Inventory Analytics Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch">
-        <CustomerAnalyticsCard customers={snapshot.customers} />
-        <InventoryAnalyticsCard inventory={snapshot.inventory} />
-      </div>
-
-      {/* Detailed Report Tables */}
-      <DetailedReportTabs
-        snapshot={snapshot}
-        activeTab={activeTab}
-        onTabChange={(tab) => {
-          setActiveTab(tab);
-          setExportMessage(null);
-        }}
-      />
+      {isLoading ? (
+        <div className="p-gutter-lg rounded border border-light-outline-variant bg-light-surface font-body text-body-sm text-light-on-surface-variant">
+          Loading report data...
+        </div>
+      ) : activeTab === 'sales' && sales ? (
+        <section className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[600px]">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Date</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Invoices</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Gross</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Returns</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Net Sales</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {sales.trend.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    No sales records in selected date range.
+                  </td>
+                </tr>
+              ) : (
+                sales.trend.map((r) => (
+                  <tr key={r.dateKey}>
+                    <td className="px-gutter-md py-2 font-mono text-mono-sm">{r.dateKey}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">{r.invoiceCount}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">
+                      {formatPaiseToINR(r.grossSalesPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums text-light-error">
+                      {formatPaiseToINR(r.returnCreditsPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md">
+                      {formatPaiseToINR(r.netSalesPaise)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+      ) : activeTab === 'collections' && collections ? (
+        <section className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[480px]">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Payment Date</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Receipts</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Collected</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {collections.trend.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={3}
+                    className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    No collections in selected date range.
+                  </td>
+                </tr>
+              ) : (
+                collections.trend.map((r) => (
+                  <tr key={r.dateKey}>
+                    <td className="px-gutter-md py-2 font-mono text-mono-sm">{r.dateKey}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">{r.count}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md">
+                      {formatPaiseToINR(r.amountPaise)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+      ) : activeTab === 'outstanding' && outstanding ? (
+        <section className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-x-auto">
+          <div className="px-gutter-md py-3 border-b border-light-outline-variant flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-light-on-surface">
+              Unpaid &amp; Partial Invoices
+            </span>
+            <span className="font-label text-label-md text-on-warning-container tabular-nums">
+              Total Outstanding: {formatPaiseToINR(outstanding.totalOutstandingPaise)}
+            </span>
+          </div>
+          <table className="w-full text-left border-collapse min-w-[680px]">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Invoice #</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Customer</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Date</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Total</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Paid</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">
+                  Balance Due
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {outstanding.items.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    No outstanding invoices.
+                  </td>
+                </tr>
+              ) : (
+                outstanding.items.map((r) => (
+                  <tr key={r.invoiceId}>
+                    <td className="px-gutter-md py-2 font-mono text-mono-sm">{r.invoiceNumber}</td>
+                    <td className="px-gutter-md py-2 font-body text-body-sm">{r.customerName}</td>
+                    <td className="px-gutter-md py-2 font-mono text-mono-sm">{r.dateKey}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">
+                      {formatPaiseToINR(r.grandTotalPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">
+                      {formatPaiseToINR(r.amountPaidPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md text-light-error">
+                      {formatPaiseToINR(r.effectiveBalanceDuePaise)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+      ) : activeTab === 'purchases' && purchases ? (
+        <section className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-x-auto">
+          <div className="px-gutter-md py-3 border-b border-light-outline-variant flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-light-on-surface">Purchase Summary</span>
+            <span className="font-label text-label-md text-light-primary tabular-nums">
+              Total Purchases: {formatPaiseToINR(purchases.totalPurchaseValuePaise)}
+            </span>
+          </div>
+          <table className="w-full text-left border-collapse min-w-[480px]">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Purchase Date</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">PO Count</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {purchases.trend.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={3}
+                    className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    No purchases in selected date range.
+                  </td>
+                </tr>
+              ) : (
+                purchases.trend.map((r) => (
+                  <tr key={r.dateKey}>
+                    <td className="px-gutter-md py-2 font-mono text-mono-sm">{r.dateKey}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">{r.count}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md">
+                      {formatPaiseToINR(r.totalValuePaise)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+      ) : activeTab === 'customers' ? (
+        <section className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[560px]">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Customer</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Invoices</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">
+                  Gross Sales
+                </th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">
+                  Outstanding
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {customersReport.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    No customer billing activity in selected date range.
+                  </td>
+                </tr>
+              ) : (
+                customersReport.map((c, idx) => (
+                  <tr key={c.customerId ?? `walkin-${idx}`}>
+                    <td className="px-gutter-md py-2 font-label text-label-md">{c.customerName}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">{c.invoiceCount}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">
+                      {formatPaiseToINR(c.grossSalesPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md text-light-error">
+                      {formatPaiseToINR(c.outstandingPaise)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+      ) : activeTab === 'products' ? (
+        <section className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[680px]">
+            <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+              <tr>
+                <th className="px-gutter-md py-2 font-label text-label-sm">Product</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Sold</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Returned</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Gross</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Credits</th>
+                <th className="px-gutter-md py-2 font-label text-label-sm text-right">Net Sales</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-light-outline-variant">
+              {productsReport.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
+                  >
+                    No product sales in selected date range.
+                  </td>
+                </tr>
+              ) : (
+                productsReport.map((p) => (
+                  <tr key={p.productId}>
+                    <td className="px-gutter-md py-2">
+                      <span className="font-label text-label-md block">{p.productName}</span>
+                      <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                        {p.sku} • {p.category}
+                      </span>
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">{p.quantitySold}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">
+                      {p.quantityReturned}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">
+                      {formatPaiseToINR(p.grossSalesPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums text-light-error">
+                      {formatPaiseToINR(p.returnCreditsPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md">
+                      {formatPaiseToINR(p.netSalesPaise)}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </section>
+      ) : (
+        inventoryReport && (
+          <section className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[560px]">
+              <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                <tr>
+                  <th className="px-gutter-md py-2 font-label text-label-sm">Product</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm">Category</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">Stock</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">
+                    Threshold
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant">
+                {inventoryReport.items.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={4}
+                      className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
+                    >
+                      No active inventory products found.
+                    </td>
+                  </tr>
+                ) : (
+                  inventoryReport.items.map((item) => (
+                    <tr key={item.productId}>
+                      <td className="px-gutter-md py-2">
+                        <span className="font-label text-label-md block">{item.name}</span>
+                        <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                          {item.sku}
+                        </span>
+                      </td>
+                      <td className="px-gutter-md py-2 font-body text-body-sm">{item.category}</td>
+                      <td className="px-gutter-md py-2 text-right tabular-nums">
+                        {item.availableStock} {item.unit}
+                      </td>
+                      <td className="px-gutter-md py-2 text-right tabular-nums">
+                        {item.lowStockThreshold}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </section>
+        )
+      )}
     </PageContainer>
   );
 }

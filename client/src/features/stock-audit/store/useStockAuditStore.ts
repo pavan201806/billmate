@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { useProductStore } from '../../products/store/useProductStore';
-import type { Product } from '../../products/types';
 import { INITIAL_AUDITS } from '../data/mockAudits';
 import type {
   CreateStockAuditInput,
@@ -9,28 +8,9 @@ import type {
   StockAuditItemSnapshot,
   StockAuditRecord,
 } from '../types';
+import { detectStaleAuditItems } from '../utils/stockAuditCalculations';
 
-export const detectStaleAuditItems = (
-  audit: Pick<StockAuditRecord, 'items'>,
-  products: readonly Product[],
-): StaleStockItem[] => {
-  const stale: StaleStockItem[] = [];
-  for (const item of audit.items) {
-    const live = products.find((p) => p.id === item.productId);
-    if (!live) continue;
-    if (live.availableStock !== item.systemQuantity) {
-      stale.push({
-        productId: item.productId,
-        productName: item.productName,
-        sku: item.sku,
-        unit: item.unit,
-        snapshotQty: item.systemQuantity,
-        currentQty: live.availableStock,
-      });
-    }
-  }
-  return stale;
-};
+export { detectStaleAuditItems };
 
 interface AuditMutationResult {
   ok: boolean;

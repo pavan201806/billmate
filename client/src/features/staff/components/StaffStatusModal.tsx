@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { isLastActiveOwner, isSameActor, useStaffStore } from '../store/useStaffStore';
+import { extractApiError } from '../../../lib/apiClient';
+import { staffApi } from '../api/staffApi';
+import { isLastActiveOwner, isSameActor } from '../utils/staffHelpers';
 import type { CurrentActorContext, StaffAccountStatus, StaffMember } from '../types';
 
 interface StaffStatusModalProps {
   member: StaffMember;
+  staffList: readonly StaffMember[];
   nextStatus: StaffAccountStatus;
   currentActor: CurrentActorContext | null;
   onClose: () => void;
@@ -12,14 +15,15 @@ interface StaffStatusModalProps {
 
 export function StaffStatusModal({
   member,
+  staffList,
   nextStatus,
   currentActor,
   onClose,
   onSuccess,
 }: StaffStatusModalProps) {
-  const staff = useStaffStore((s) => s.staff);
-  const setStaffStatus = useStaffStore((s) => s.setStaffStatus);
+  const staff = staffList;
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isDeactivating = nextStatus === 'Inactive';
   const blockedSelf = isDeactivating && isSameActor(member, currentActor);
@@ -34,17 +38,21 @@ export function StaffStatusModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [onClose]);
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
+    if (isSubmitting) return;
     setError(null);
-    const result = setStaffStatus(member.id, nextStatus, currentActor);
-    if (!result.ok) {
-      setError(result.error ?? 'Action could not be completed.');
-      return;
+    setIsSubmitting(true);
+    try {
+      await staffApi.setStaffStatus(member.id, nextStatus === 'Active' ? 'ACTIVE' : 'INACTIVE');
+      onSuccess(
+        `${member.name} has been ${nextStatus === 'Active' ? 'reactivated' : 'deactivated'}.`,
+      );
+      onClose();
+    } catch (err) {
+      setError(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
     }
-    onSuccess(
-      `${member.name} has been ${nextStatus === 'Active' ? 'reactivated' : 'deactivated'} in the mock directory.`,
-    );
-    onClose();
   };
 
   return (
@@ -102,8 +110,8 @@ export function StaffStatusModal({
           ) : (
             <>
               Reactivate <strong>{member.name}</strong> (
-              <code className="font-mono text-mono-sm">@{member.username}</code>) in the mock staff
-              directory?
+              <code className="font-mono text-mono-sm">@{member.username}</code>) so they can sign
+              in again?
             </>
           )}
         </p>

@@ -2,6 +2,7 @@ import mongoose, { type ClientSession, Types } from 'mongoose';
 import {
   AuditLog,
   Customer,
+  Invoice,
   type CustomerStatus,
   type CustomerType,
   type ICustomer,
@@ -122,7 +123,28 @@ export interface CustomersRepository {
 const toObjectId = (id: string): Types.ObjectId | null =>
   mongoose.isValidObjectId(id) ? new Types.ObjectId(id) : null;
 
-const mapCustomer = (doc: ICustomer): CustomerRecord => ({
+const computeInvoiceDuesByCustomer = async (
+  businessId: Types.ObjectId,
+  customerIds?: Types.ObjectId[],
+): Promise<Map<string, number>> => {
+  const match: Record<string, unknown> = {
+    businessId,
+    invoiceStatus: 'ACTIVE',
+    effectiveBalanceDuePaise: { $gt: 0 },
+    customerId: customerIds ? { $in: customerIds } : { $ne: null },
+  };
+  const rows = await Invoice.aggregate<{ _id: Types.ObjectId; duePaise: number }>([
+    { $match: match },
+    { $group: { _id: '$customerId', duePaise: { $sum: '$effectiveBalanceDuePaise' } } },
+  ]);
+  const map = new Map<string, number>();
+  for (const row of rows) {
+    if (row._id) map.set(row._id.toString(), row.duePaise);
+  }
+  return map;
+};
+
+const mapCustomer = (doc: ICustomer, invoiceDuesPaise = 0): CustomerRecord => ({
   id: doc._id.toString(),
   businessId: doc.businessId.toString(),
   customerCode: doc.customerCode,
@@ -135,8 +157,8 @@ const mapCustomer = (doc: ICustomer): CustomerRecord => ({
   ...(doc.gstin ? { gstin: doc.gstin } : {}),
   ...(doc.creditLimitPaise !== undefined ? { creditLimitPaise: doc.creditLimitPaise } : {}),
   openingBalancePaise: doc.openingBalancePaise,
-  // Derived: opening balance only until Tasks 4/5/8 add live invoice dues.
-  outstandingBalancePaise: doc.openingBalancePaise,
+  // Derived live from immutable openingBalancePaise + sum(active invoice effectiveBalanceDuePaise).
+  outstandingBalancePaise: doc.openingBalancePaise + invoiceDuesPaise,
   status: doc.status,
   createdAt: doc.createdAt.toISOString(),
   updatedAt: doc.updatedAt.toISOString(),
@@ -175,11 +197,6 @@ export const mongooseCustomersRepository: CustomersRepository = {
     if (query.customerType) {
       filter.customerType = query.customerType;
     }
-    if (query.balanceStatus === 'DUE') {
-      filter.openingBalancePaise = { $gt: 0 };
-    } else if (query.balanceStatus === 'SETTLED') {
-      filter.openingBalancePaise = 0;
-    }
     if (query.search) {
       const pattern = escapeRegex(query.search);
       filter.$or = [
@@ -193,90 +210,63 @@ export const mongooseCustomersRepository: CustomersRepository = {
     const sortField = SORT_FIELD_MAP[query.sortBy] ?? 'normalizedName';
     const skip = (query.page - 1) * query.limit;
 
-    const [docs, totalItems, summaryRows] = await Promise.all([
+    const allDuesMap = await computeInvoiceDuesByCustomer(bid);
+
+    if (query.balanceStatus === 'DUE' || query.balanceStatus === 'SETTLED') {
+      const dueCustomerIds = Array.from(allDuesMap.keys()).map((id) => new Types.ObjectId(id));
+      if (query.balanceStatus === 'DUE') {
+        filter.$and = [
+          {
+            $or: [{ openingBalancePaise: { $gt: 0 } }, { _id: { $in: dueCustomerIds } }],
+          },
+        ];
+      } else {
+        filter.openingBalancePaise = 0;
+        if (dueCustomerIds.length > 0) {
+          filter._id = { $nin: dueCustomerIds };
+        }
+      }
+    }
+
+    const [docs, totalItems, activeCustomersForSummary, inactiveCount] = await Promise.all([
       Customer.find(filter)
         .sort({ [sortField]: sortDir, _id: 1 })
         .skip(skip)
         .limit(query.limit),
       Customer.countDocuments(filter),
-      Customer.aggregate<{
-        active: number;
-        inactiveCount: number;
-        wholesale: number;
-        retail: number;
-        withDues: number;
-        totalOutstandingPaise: number;
-      }>([
-        { $match: { businessId: bid } },
-        {
-          $group: {
-            _id: null,
-            active: { $sum: { $cond: [{ $eq: ['$status', 'ACTIVE'] }, 1, 0] } },
-            inactiveCount: { $sum: { $cond: [{ $eq: ['$status', 'INACTIVE'] }, 1, 0] } },
-            wholesale: {
-              $sum: {
-                $cond: [
-                  {
-                    $and: [{ $eq: ['$status', 'ACTIVE'] }, { $eq: ['$customerType', 'WHOLESALE'] }],
-                  },
-                  1,
-                  0,
-                ],
-              },
-            },
-            retail: {
-              $sum: {
-                $cond: [
-                  {
-                    $and: [{ $eq: ['$status', 'ACTIVE'] }, { $eq: ['$customerType', 'RETAIL'] }],
-                  },
-                  1,
-                  0,
-                ],
-              },
-            },
-            withDues: {
-              $sum: {
-                $cond: [
-                  { $and: [{ $eq: ['$status', 'ACTIVE'] }, { $gt: ['$openingBalancePaise', 0] }] },
-                  1,
-                  0,
-                ],
-              },
-            },
-            totalOutstandingPaise: {
-              $sum: {
-                $cond: [{ $eq: ['$status', 'ACTIVE'] }, '$openingBalancePaise', 0],
-              },
-            },
-          },
-        },
-      ]),
+      Customer.find(
+        { businessId: bid, status: 'ACTIVE' },
+        { _id: 1, customerType: 1, openingBalancePaise: 1 },
+      ).lean(),
+      Customer.countDocuments({ businessId: bid, status: 'INACTIVE' }),
     ]);
 
-    const raw = summaryRows[0];
+    let wholesale = 0;
+    let retail = 0;
+    let withDues = 0;
+    let totalOutstandingPaise = 0;
+    for (const c of activeCustomersForSummary) {
+      if (c.customerType === 'WHOLESALE') wholesale += 1;
+      else retail += 1;
+      const derivedDue = c.openingBalancePaise + (allDuesMap.get(c._id.toString()) ?? 0);
+      if (derivedDue > 0) {
+        withDues += 1;
+        totalOutstandingPaise += derivedDue;
+      }
+    }
+
     return {
-      items: docs.map(mapCustomer),
+      items: docs.map((d) => mapCustomer(d, allDuesMap.get(d._id.toString()) ?? 0)),
       totalItems,
-      summary: raw
-        ? {
-            total: raw.active,
-            active: raw.active,
-            inactiveCount: raw.inactiveCount,
-            wholesale: raw.wholesale,
-            retail: raw.retail,
-            withDues: raw.withDues,
-            totalOutstandingPaise: raw.totalOutstandingPaise,
-          }
-        : {
-            total: 0,
-            active: 0,
-            inactiveCount: 0,
-            wholesale: 0,
-            retail: 0,
-            withDues: 0,
-            totalOutstandingPaise: 0,
-          },
+      summary: {
+        total: activeCustomersForSummary.length,
+        active: activeCustomersForSummary.length,
+        inactiveCount,
+        wholesale,
+        retail,
+        withDues,
+        totalOutstandingPaise,
+      },
     };
   },
 
@@ -287,7 +277,11 @@ export const mongooseCustomersRepository: CustomersRepository = {
     const q = Customer.findOne({ _id: cid, businessId: bid });
     if (session) q.session(session);
     const doc = await q;
-    return doc ? mapCustomer(doc) : null;
+    if (!doc) return null;
+    const duesMap = session
+      ? new Map<string, number>()
+      : await computeInvoiceDuesByCustomer(bid, [doc._id]);
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
   },
 
   async findCustomerByCode(businessId, customerCode, excludeCustomerId, session) {
@@ -301,7 +295,11 @@ export const mongooseCustomersRepository: CustomersRepository = {
     const q = Customer.findOne(filter);
     if (session) q.session(session);
     const doc = await q;
-    return doc ? mapCustomer(doc) : null;
+    if (!doc) return null;
+    const duesMap = session
+      ? new Map<string, number>()
+      : await computeInvoiceDuesByCustomer(bid, [doc._id]);
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
   },
 
   async findCustomerByPhone(businessId, phone, excludeCustomerId, session) {
@@ -315,7 +313,11 @@ export const mongooseCustomersRepository: CustomersRepository = {
     const q = Customer.findOne(filter);
     if (session) q.session(session);
     const doc = await q;
-    return doc ? mapCustomer(doc) : null;
+    if (!doc) return null;
+    const duesMap = session
+      ? new Map<string, number>()
+      : await computeInvoiceDuesByCustomer(bid, [doc._id]);
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
   },
 
   async createCustomer(businessId, data, session) {
@@ -387,7 +389,11 @@ export const mongooseCustomersRepository: CustomersRepository = {
       runValidators: true,
       ...(session ? { session } : {}),
     });
-    return doc ? mapCustomer(doc) : null;
+    if (!doc) return null;
+    const duesMap = session
+      ? new Map<string, number>()
+      : await computeInvoiceDuesByCustomer(bid, [doc._id]);
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
   },
 
   async setCustomerStatus(businessId, customerId, status, actorStaffId, session) {
@@ -400,7 +406,11 @@ export const mongooseCustomersRepository: CustomersRepository = {
       { $set: { status, updatedBy: uid } },
       { new: true, ...(session ? { session } : {}) },
     );
-    return doc ? mapCustomer(doc) : null;
+    if (!doc) return null;
+    const duesMap = session
+      ? new Map<string, number>()
+      : await computeInvoiceDuesByCustomer(bid, [doc._id]);
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
   },
 
   async createAuditLog(entry, session) {

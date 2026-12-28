@@ -1,7 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { extractApiError } from '../../../lib/apiClient';
+import { generateIdempotencyKey } from '../../billing/api/invoicesApi';
+import { useProductStore } from '../../products/store/useProductStore';
 import { getTodayDateKey } from '../../reports/utils/dateRangeUtils';
+import { purchasesApi } from '../api/purchasesApi';
 import { receiveStockMetaSchema } from '../schemas/purchaseSchemas';
-import { usePurchaseStore } from '../store/usePurchaseStore';
 import type { PurchaseRecord } from '../types';
 import { getRemainingQuantity } from '../utils/purchaseCalculations';
 
@@ -12,13 +15,10 @@ interface ReceiveStockModalProps {
   onSuccess: (message: string) => void;
 }
 
-export function ReceiveStockModal({
-  purchase,
-  recordedBy,
-  onClose,
-  onSuccess,
-}: ReceiveStockModalProps) {
-  const receiveStock = usePurchaseStore((s) => s.receiveStock);
+export function ReceiveStockModal({ purchase, onClose, onSuccess }: ReceiveStockModalProps) {
+  const fetchProducts = useProductStore((s) => s.fetchProducts);
+  const idempotencyKeyRef = useRef<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [qtyInputs, setQtyInputs] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
@@ -48,8 +48,9 @@ export function ReceiveStockModal({
     setErrorMessage(null);
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage(null);
 
     const metaParsed = receiveStockMetaSchema.safeParse({ receivedDate, notes });
@@ -80,23 +81,41 @@ export function ReceiveStockModal({
       }
     }
 
-    const result = receiveStock(
-      purchase.id,
-      lines,
-      metaParsed.data.receivedDate,
-      recordedBy,
-      metaParsed.data.notes,
-    );
-
-    if (!result.ok || !result.purchase) {
-      setErrorMessage(result.error ?? 'Failed to receive stock.');
+    if (lines.length === 0) {
+      setErrorMessage('Enter at least one positive quantity to receive.');
       return;
     }
-
-    onSuccess(
-      `Received stock for ${result.purchase.purchaseReference} (${result.purchase.stockStatus}). Canonical inventory & POS stock updated.`,
-    );
-    onClose();
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
+    }
+    setIsSubmitting(true);
+    try {
+      const result = await purchasesApi.receivePurchase(
+        purchase.id,
+        {
+          receivedDate: metaParsed.data.receivedDate,
+          notes: metaParsed.data.notes,
+          lines,
+        },
+        idempotencyKeyRef.current,
+      );
+      idempotencyKeyRef.current = null;
+      void fetchProducts({
+        status: 'ACTIVE',
+        page: 1,
+        limit: 100,
+        sortBy: 'name',
+        sortOrder: 'asc',
+      });
+      onSuccess(
+        `Received stock for ${result.purchase.purchaseReference} (${result.purchase.stockStatus}). Canonical inventory & POS stock updated.`,
+      );
+      onClose();
+    } catch (err) {
+      setErrorMessage(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

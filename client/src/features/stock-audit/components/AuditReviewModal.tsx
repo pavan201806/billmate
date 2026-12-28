@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { extractApiError } from '../../../lib/apiClient';
+import { generateIdempotencyKey } from '../../billing/api/invoicesApi';
 import { useProductStore } from '../../products/store/useProductStore';
 import { getTodayDateKey } from '../../reports/utils/dateRangeUtils';
-import { detectStaleAuditItems, useStockAuditStore } from '../store/useStockAuditStore';
-import type { StockAuditRecord } from '../types';
+import { stockAuditsApi } from '../api/stockAuditsApi';
+import type { StaleStockItem, StockAuditRecord } from '../types';
 import {
   calculateLineDifference,
+  detectStaleAuditItems,
   getAuditLineStatus,
   summarizeAuditLines,
 } from '../utils/stockAuditCalculations';
@@ -21,7 +24,6 @@ interface AuditReviewModalProps {
 
 export function AuditReviewModal({
   audit,
-  appliedBy,
   canApplyAdjustments,
   canRefreshDraft,
   onClose,
@@ -29,57 +31,116 @@ export function AuditReviewModal({
   onApplied,
 }: AuditReviewModalProps) {
   const products = useProductStore((s) => s.products);
-  const finalizeAudit = useStockAuditStore((s) => s.finalizeAudit);
-  const refreshStaleItems = useStockAuditStore((s) => s.refreshStaleItems);
+  const fetchProducts = useProductStore((s) => s.fetchProducts);
   const [adjustmentDate, setAdjustmentDate] = useState(getTodayDateKey());
   const [reason, setReason] = useState(audit.notes ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [serverStaleItems, setServerStaleItems] = useState<StaleStockItem[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const summary = summarizeAuditLines(audit.items);
-  const staleItems = useMemo(
+  const clientStaleItems = useMemo(
     () => (audit.status === 'Draft' ? detectStaleAuditItems(audit, products) : []),
     [audit, products],
   );
+  const staleItems = serverStaleItems.length > 0 ? serverStaleItems : clientStaleItems;
   const hasStaleStock = staleItems.length > 0;
   const canFinalize =
     audit.status === 'Draft' &&
     summary.uncountedCount === 0 &&
     !hasStaleStock &&
-    canApplyAdjustments;
+    canApplyAdjustments &&
+    !isSubmitting;
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !isSubmitting) onClose();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
+  }, [onClose, isSubmitting]);
 
-  const handleApply = () => {
+  const handleApply = async () => {
+    if (isSubmitting) return;
     setErrorMessage(null);
-    const result = finalizeAudit(audit.id, appliedBy, adjustmentDate, reason);
-    if (!result.ok || !result.audit) {
-      setErrorMessage(result.error ?? 'Failed to apply stock adjustments.');
-      return;
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
     }
-    const adjCount = result.audit.adjustments.length;
-    onApplied(
-      adjCount > 0
-        ? `Completed ${result.audit.auditReference} and applied ${adjCount} stock adjustment${adjCount === 1 ? '' : 's'} to canonical inventory & POS.`
-        : `Completed ${result.audit.auditReference}. All items matched — zero stock adjustments needed.`,
-    );
-    onClose();
+    setIsSubmitting(true);
+    try {
+      const outcome = await stockAuditsApi.finalizeAudit(
+        audit.id,
+        { adjustmentDate, reason: reason.trim() || undefined },
+        idempotencyKeyRef.current,
+      );
+      idempotencyKeyRef.current = null;
+      void fetchProducts({
+        status: 'ACTIVE',
+        page: 1,
+        limit: 100,
+        sortBy: 'name',
+        sortOrder: 'asc',
+      });
+      const adjCount = outcome.audit.adjustments.length;
+      onApplied(
+        adjCount > 0
+          ? `Completed ${outcome.audit.auditReference} and applied ${adjCount} stock adjustment${adjCount === 1 ? '' : 's'} to canonical inventory & POS.`
+          : `Completed ${outcome.audit.auditReference}. All items matched — zero stock adjustments needed.`,
+      );
+      onClose();
+    } catch (err) {
+      const parsed = extractApiError(err);
+      if (
+        parsed.code === 'STALE_STOCK_SNAPSHOT' &&
+        parsed.details &&
+        typeof parsed.details === 'object'
+      ) {
+        const affected = (
+          parsed.details as {
+            affected?: Array<{
+              productId: string;
+              sku: string;
+              name: string;
+              snapshotQuantity: number;
+              currentQuantity: number;
+            }>;
+          }
+        ).affected;
+        if (Array.isArray(affected)) {
+          setServerStaleItems(
+            affected.map((a) => ({
+              productId: a.productId,
+              productName: a.name,
+              sku: a.sku,
+              unit: audit.items.find((i) => i.productId === a.productId)?.unit ?? '',
+              snapshotQty: a.snapshotQuantity,
+              currentQty: a.currentQuantity,
+            })),
+          );
+        }
+      }
+      setErrorMessage(parsed.message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleRefreshAffected = () => {
+  const handleRefreshAffected = async () => {
+    if (isSubmitting) return;
     setErrorMessage(null);
-    const ids = staleItems.map((s) => s.productId);
-    const result = refreshStaleItems(audit.id, ids);
-    if (!result.ok || !result.audit) {
-      setErrorMessage(result.error ?? 'Failed to refresh stale snapshots.');
-      return;
+    setIsSubmitting(true);
+    try {
+      const ids = staleItems.map((s) => s.productId);
+      const updated = await stockAuditsApi.refreshStaleItems(audit.id, ids);
+      setServerStaleItems([]);
+      idempotencyKeyRef.current = null;
+      onEditDraft(updated);
+    } catch (err) {
+      setErrorMessage(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
     }
-    onEditDraft(result.audit);
   };
 
   return (

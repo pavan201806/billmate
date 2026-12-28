@@ -1,9 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { extractApiError } from '../../../lib/apiClient';
+import { generateIdempotencyKey } from '../../billing/api/invoicesApi';
 import type { PaymentMethod } from '../../billing/types';
 import { formatPaiseToINR, parseRupeesToPaise } from '../../billing/utils/billingCalculations';
 import { getTodayDateKey } from '../../reports/utils/dateRangeUtils';
+import { returnsApi } from '../api/returnsApi';
 import { createProcessRefundSchema } from '../schemas/returnSchemas';
-import { useSalesReturnStore } from '../store/useSalesReturnStore';
 import type { SalesReturnRecord } from '../types';
 
 const METHODS: readonly PaymentMethod[] = ['Cash', 'UPI', 'Card', 'Bank Transfer'] as const;
@@ -15,17 +17,13 @@ interface ProcessRefundModalProps {
   onSuccess: (message: string) => void;
 }
 
-export function ProcessRefundModal({
-  salesReturn,
-  processedBy,
-  onClose,
-  onSuccess,
-}: ProcessRefundModalProps) {
-  const processRefund = useSalesReturnStore((s) => s.processRefund);
+export function ProcessRefundModal({ salesReturn, onClose, onSuccess }: ProcessRefundModalProps) {
   const maxRefundPaise = Math.max(
     0,
     salesReturn.refundableCapPaise - salesReturn.refundedAmountPaise,
   );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   const [amount, setAmount] = useState('');
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>('Cash');
@@ -47,8 +45,9 @@ export function ProcessRefundModal({
     setErrorMessage(null);
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage(null);
 
     const schema = createProcessRefundSchema(maxRefundPaise);
@@ -71,25 +70,32 @@ export function ProcessRefundModal({
       return;
     }
 
-    const result = processRefund({
-      returnId: salesReturn.id,
-      amountPaise,
-      refundMethod: parsed.data.refundMethod,
-      refundDate: parsed.data.refundDate,
-      transactionReference: parsed.data.transactionReference,
-      notes: parsed.data.notes,
-      processedBy,
-    });
-
-    if (!result.ok || !result.refund) {
-      setErrorMessage(result.error ?? 'Could not process refund.');
-      return;
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
     }
-
-    onSuccess(
-      `Recorded outgoing refund ${result.refund.refundReference} (${formatPaiseToINR(result.refund.amountPaise)}) via ${result.refund.refundMethod}. Stored in refund ledger (mock only).`,
-    );
-    onClose();
+    setIsSubmitting(true);
+    try {
+      const outcome = await returnsApi.processRefund(
+        salesReturn.id,
+        {
+          amountPaise,
+          refundMethod: parsed.data.refundMethod,
+          refundDate: parsed.data.refundDate,
+          transactionReference: parsed.data.transactionReference,
+          notes: parsed.data.notes,
+        },
+        idempotencyKeyRef.current,
+      );
+      idempotencyKeyRef.current = null;
+      onSuccess(
+        `Recorded outgoing refund ${outcome.refund.refundReference} (${formatPaiseToINR(outcome.refund.amountPaise)}) via ${outcome.refund.refundMethod}. Stored in the outgoing refund ledger.`,
+      );
+      onClose();
+    } catch (err) {
+      setErrorMessage(extractApiError(err).message);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { getVisibleNavItems } from '../../config/navigation';
 import { useAuthStore } from '../../features/auth/store/useAuthStore';
+import { paymentsApi } from '../../features/payments/api/paymentsApi';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -13,6 +15,30 @@ export function Sidebar({ mobileOpen, collapsed, onCloseMobile, onToggleCollapse
   const business = useAuthStore((s) => s.business);
   const permissions = useAuthStore((s) => s.permissions);
   const session = useAuthStore((s) => s.session);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const hasPermission = useAuthStore((s) => s.hasPermission);
+
+  const canViewCollections = hasPermission('payments:record');
+  const [outstandingBadge, setOutstandingBadge] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || !canViewCollections) {
+      setOutstandingBadge(null);
+      return;
+    }
+    let active = true;
+    void paymentsApi
+      .getCollectionsSummary()
+      .then((summary) => {
+        if (active) setOutstandingBadge(summary.outstandingInvoiceCount);
+      })
+      .catch(() => {
+        if (active) setOutstandingBadge(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, canViewCollections]);
 
   const navItems = getVisibleNavItems(permissions);
 
@@ -116,14 +142,27 @@ export function Sidebar({ mobileOpen, collapsed, onCloseMobile, onToggleCollapse
                   </span>
                   <span className={`truncate ${collapsed ? 'lg:hidden' : ''}`}>{item.label}</span>
                 </span>
-                {item.badge && !collapsed && (
-                  <span
-                    className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm tabular-nums shrink-0"
-                    title="Placeholder pending count"
-                  >
-                    {item.badge}
-                  </span>
-                )}
+                {(() => {
+                  const badgeText =
+                    item.id === 'payment-collections' &&
+                    outstandingBadge !== null &&
+                    outstandingBadge > 0
+                      ? String(outstandingBadge)
+                      : item.badge;
+                  if (!badgeText || collapsed) return null;
+                  return (
+                    <span
+                      className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm tabular-nums shrink-0"
+                      title={
+                        item.id === 'payment-collections'
+                          ? `${badgeText} outstanding invoice(s)`
+                          : undefined
+                      }
+                    >
+                      {badgeText}
+                    </span>
+                  );
+                })()}
               </NavLink>
             ))}
           </nav>

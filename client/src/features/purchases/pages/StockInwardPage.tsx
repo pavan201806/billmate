@@ -1,16 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
 import { formatShortDate } from '../../reports/utils/dateRangeUtils';
+import { purchasesApi } from '../api/purchasesApi';
 import { CreatePurchaseModal } from '../components/CreatePurchaseModal';
 import { PurchaseDetailModal } from '../components/PurchaseDetailModal';
 import { ReceiveStockModal } from '../components/ReceiveStockModal';
-import { usePurchaseStore } from '../store/usePurchaseStore';
-import type { PurchasePaymentStatus, PurchaseRecord, PurchaseStockStatus } from '../types';
-import { canReceivePurchase, computePurchaseSummary } from '../utils/purchaseCalculations';
+import type {
+  PurchasePaymentStatus,
+  PurchaseRecord,
+  PurchaseStockStatus,
+  PurchaseSummary,
+} from '../types';
+import { canReceivePurchase } from '../utils/purchaseCalculations';
 
 const STOCK_BADGE: Record<PurchaseStockStatus, string> = {
   Draft: 'bg-light-surface-container text-light-on-surface-variant',
@@ -35,8 +41,17 @@ export function StockInwardPage() {
     hasPermission('inventory:update_stock') || hasPermission('inventory:manage_products');
   const canReceiveStock = hasPermission('inventory:update_stock');
 
-  const purchases = usePurchaseStore((s) => s.purchases);
-  const cancelPurchase = usePurchaseStore((s) => s.cancelPurchase);
+  const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
+  const [summary, setSummary] = useState<PurchaseSummary>({
+    totalPurchases: 0,
+    totalPurchaseValuePaise: 0,
+    pendingCount: 0,
+    receivedCount: 0,
+  });
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalItems, setTotalItems] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -53,30 +68,35 @@ export function StockInwardPage() {
     null,
   );
 
-  const summary = useMemo(() => computePurchaseSummary(purchases), [purchases]);
+  const loadPurchases = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const res = await purchasesApi.listPurchases({
+        page: currentPage,
+        limit: pageSize,
+        search: searchQuery.trim() || undefined,
+        fromDate: fromDate || undefined,
+        toDate: toDate || undefined,
+        paymentStatus: paymentFilter === 'All' ? undefined : paymentFilter,
+        stockStatus: stockFilter === 'All' ? undefined : stockFilter,
+      });
+      setPurchases(res.items);
+      setSummary(res.summary);
+      setTotalItems(res.pagination.totalItems);
+      setTotalPages(res.pagination.totalPages);
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
+    }
+  }, [currentPage, pageSize, searchQuery, fromDate, toDate, paymentFilter, stockFilter]);
 
-  const filteredPurchases = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return purchases.filter((po) => {
-      if (paymentFilter !== 'All' && po.paymentStatus !== paymentFilter) return false;
-      if (stockFilter !== 'All' && po.stockStatus !== stockFilter) return false;
-      if (fromDate && po.purchaseDate < fromDate) return false;
-      if (toDate && po.purchaseDate > toDate) return false;
-      if (!q) return true;
-      return (
-        po.purchaseReference.toLowerCase().includes(q) ||
-        po.supplierName.toLowerCase().includes(q) ||
-        (po.supplierInvoiceRef?.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [purchases, searchQuery, paymentFilter, stockFilter, fromDate, toDate]);
+  useEffect(() => {
+    void loadPurchases();
+  }, [loadPurchases, reloadToken]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredPurchases.length / pageSize));
+  const filteredPurchases = purchases;
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedPurchases = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredPurchases.slice(start, start + pageSize);
-  }, [filteredPurchases, safePage, pageSize]);
+  const paginatedPurchases = purchases;
+  void totalItems;
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -94,16 +114,17 @@ export function StockInwardPage() {
     setCurrentPage(1);
   };
 
-  const handleCancelPurchase = (po: PurchaseRecord) => {
-    const res = cancelPurchase(po.id);
-    if (!res.ok) {
-      setFeedback({ variant: 'error', text: res.error ?? 'Could not cancel purchase.' });
-      return;
+  const handleCancelPurchase = async (po: PurchaseRecord) => {
+    try {
+      await purchasesApi.cancelPurchase(po.id);
+      setFeedback({
+        variant: 'success',
+        text: `Cancelled ${po.purchaseReference}. Cancelled orders cannot receive stock.`,
+      });
+      setReloadToken((n) => n + 1);
+    } catch (err) {
+      setFeedback({ variant: 'error', text: extractApiError(err).message });
     }
-    setFeedback({
-      variant: 'success',
-      text: `Cancelled ${po.purchaseReference}. Cancelled orders cannot receive stock.`,
-    });
   };
 
   const actorName = user?.fullName ?? 'Staff Member';
@@ -140,11 +161,28 @@ export function StockInwardPage() {
           info
         </span>
         <span className="font-body text-body-sm">
-          <strong>Client-side preview:</strong> Purchase references (<code>PO-SAMPLE-*</code>) are
-          mock data. Receiving stock immediately updates the shared local product catalog and POS
-          stock. Supplier payment status is informational only.
+          <strong>Live procurement ledger:</strong> Purchase orders persist in MongoDB. Receiving
+          stock atomically increments inventory and appends <code>PURCHASE_IN</code> ledger
+          movements. Supplier payment status is informational only.
         </span>
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[200px]">
+            <AlertBanner id="purchases-load-error" variant="error">
+              {loadError}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadToken((n) => n + 1)}
+            className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <AlertBanner id="purchases-feedback" variant={feedback.variant}>
@@ -656,7 +694,10 @@ export function StockInwardPage() {
         <CreatePurchaseModal
           createdBy={actorName}
           onClose={() => setShowCreateModal(false)}
-          onSuccess={(msg) => setFeedback({ variant: 'success', text: msg })}
+          onSuccess={(msg) => {
+            setFeedback({ variant: 'success', text: msg });
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
 
@@ -669,7 +710,10 @@ export function StockInwardPage() {
           purchase={receivingPurchase}
           recordedBy={actorName}
           onClose={() => setReceivingPurchase(null)}
-          onSuccess={(msg) => setFeedback({ variant: 'success', text: msg })}
+          onSuccess={(msg) => {
+            setFeedback({ variant: 'success', text: msg });
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
     </PageContainer>

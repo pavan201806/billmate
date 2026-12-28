@@ -22,7 +22,9 @@ interface RecordPaymentModalProps {
   invoice: BillingHistoryInvoice | null;
   recordedBy: string;
   onClose: () => void;
-  onSubmit: (input: RecordPaymentInput) => { ok: boolean; error?: string };
+  onSubmit: (
+    input: RecordPaymentInput,
+  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
 }
 
 export function RecordPaymentModal({
@@ -40,6 +42,7 @@ export function RecordPaymentModal({
   const [notes, setNotes] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     setAmount('');
@@ -77,8 +80,9 @@ export function RecordPaymentModal({
     setFieldErrors((prev) => ({ ...prev, amount: '' }));
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setErrorMessage(null);
     setFieldErrors({});
 
@@ -105,22 +109,27 @@ export function RecordPaymentModal({
     }
 
     const amountPaise = parseRupeesToPaise(parsed.data.amount)!;
-    const result = onSubmit({
-      invoiceId: invoice.id,
-      amountPaise,
-      paymentMethod: parsed.data.paymentMethod,
-      paymentDate: parsed.data.paymentDate,
-      transactionReference: parsed.data.transactionReference,
-      notes: parsed.data.notes,
-      recordedBy,
-    });
+    setIsSubmitting(true);
+    try {
+      const result = await onSubmit({
+        invoiceId: invoice.id,
+        amountPaise,
+        paymentMethod: parsed.data.paymentMethod,
+        paymentDate: parsed.data.paymentDate,
+        transactionReference: parsed.data.transactionReference,
+        notes: parsed.data.notes,
+        recordedBy,
+      });
 
-    if (!result.ok) {
-      setErrorMessage(result.error ?? 'Could not record payment.');
-      return;
+      if (!result.ok) {
+        setErrorMessage(result.error ?? 'Could not record payment.');
+        return;
+      }
+
+      onClose();
+    } finally {
+      setIsSubmitting(false);
     }
-
-    onClose();
   };
 
   const inputClass = (field: string) =>
@@ -333,7 +342,7 @@ export function RecordPaymentModal({
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Add remark for this mock payment record..."
+              placeholder="Add remark for this payment record..."
               className={inputClass('notes')}
             />
           </div>
@@ -341,19 +350,21 @@ export function RecordPaymentModal({
           <div className="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md"
+              className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low disabled:opacity-50 font-label text-label-md"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1 px-gutter-lg py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md"
+              disabled={isSubmitting}
+              className="inline-flex items-center gap-1 px-gutter-lg py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary disabled:opacity-60 font-label text-label-md"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 check_circle
               </span>
-              <span>Confirm Mock Payment</span>
+              <span>{isSubmitting ? 'Recording...' : 'Confirm Payment'}</span>
             </button>
           </div>
         </form>

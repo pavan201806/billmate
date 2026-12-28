@@ -53,12 +53,12 @@ describe('Authentication Screens & Protected Routing', () => {
     expect(screen.queryByText(/signed in as/i)).not.toBeInTheDocument();
   });
 
-  it('redirects unauthenticated users from protected routes to /login?next=...', () => {
+  it('redirects unauthenticated users from protected routes to /login?next=...', async () => {
     renderAt('/account/change-password');
-    expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
   });
 
-  it('redirects authenticated users away from /login to /dashboard', () => {
+  it('redirects authenticated users away from /login to /dashboard', async () => {
     useAuthStore.setState({
       isInitialized: true,
       isAuthenticated: true,
@@ -68,7 +68,7 @@ describe('Authentication Screens & Protected Routing', () => {
       permissions: ['app:full_access'],
     });
     renderAt('/login');
-    expect(screen.getByRole('heading', { name: /business dashboard/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /business dashboard/i })).toBeInTheDocument();
   });
 
   it('validates login fields, reveals business code on 409, toggles password visibility, and logs in', async () => {
@@ -101,7 +101,7 @@ describe('Authentication Screens & Protected Routing', () => {
     renderAt('/login');
 
     // Empty submit validation
-    await user.click(screen.getByRole('button', { name: /sign in/i }));
+    await user.click(await screen.findByRole('button', { name: /sign in/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/enter your username or email/i);
 
     // Toggle password visibility
@@ -138,7 +138,7 @@ describe('Authentication Screens & Protected Routing', () => {
     });
 
     renderAt('/forgot-password');
-    await user.click(screen.getByRole('button', { name: /send reset link/i }));
+    await user.click(await screen.findByRole('button', { name: /send reset link/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/enter your staff username or email/i);
 
     await user.type(screen.getByLabelText(/staff username or email/i), 'rajesh@sbm.in');
@@ -158,7 +158,7 @@ describe('Authentication Screens & Protected Routing', () => {
 
     renderAt(`/reset-password?token=${rawToken}`);
 
-    await user.type(screen.getByLabelText(/^new password$/i), 'NewPass123');
+    await user.type(await screen.findByLabelText(/^new password$/i), 'NewPass123');
     await user.type(screen.getByLabelText(/confirm new password/i), 'Mismatch1');
     await user.click(screen.getByRole('button', { name: /reset password/i }));
     expect(screen.getByRole('alert')).toHaveTextContent(/do not match/i);
@@ -196,7 +196,7 @@ describe('Authentication Screens & Protected Routing', () => {
     });
 
     renderAt('/account/change-password');
-    expect(screen.getByText('rajesh.owner')).toBeInTheDocument();
+    expect(await screen.findByText('rajesh.owner')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/^current password$/i), 'OldPass123');
     await user.type(screen.getByLabelText(/^new password$/i), 'OldPass123');
@@ -229,12 +229,12 @@ describe('Authentication Screens & Protected Routing', () => {
     });
 
     renderAt('/session-expired');
-    expect(screen.getByRole('heading', { name: /session expired/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /session expired/i })).toBeInTheDocument();
     expect(screen.getByText(/rajesh\.owner \(Counter 1\)/i)).toBeInTheDocument();
     expect(screen.getByText(/BillMate • Sri Balaji Mart/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /sign in again/i }));
-    expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
     expect(useAuthStore.getState().sessionExpired).toBe(false);
   });
 });

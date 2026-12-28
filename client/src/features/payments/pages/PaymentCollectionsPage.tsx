@@ -1,18 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
+import { generateIdempotencyKey, invoicesApi } from '../../billing/api/invoicesApi';
 import type { BillingHistoryInvoice, PaymentStatus } from '../../billing-history/types';
 import { toLocalDateKey } from '../../billing-history/utils/billingHistoryUtils';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
+import { paymentsApi, type CollectionsSummaryResponse } from '../api/paymentsApi';
 import { PaymentDetailModal } from '../components/PaymentDetailModal';
 import { RecordPaymentModal } from '../components/RecordPaymentModal';
-import {
-  applyEffectiveAccounting,
-  computeCollectionsSummary,
-  useInvoicePaymentStore,
-} from '../store/useInvoicePaymentStore';
 import type { PaymentRecord, RecordPaymentInput } from '../types';
 
 const STATUS_BADGE: Record<Exclude<PaymentStatus, 'Paid'>, string> = {
@@ -20,20 +18,26 @@ const STATUS_BADGE: Record<Exclude<PaymentStatus, 'Paid'>, string> = {
   Pending: 'bg-light-error-container text-light-on-error-container',
 };
 
+const EMPTY_SUMMARY: CollectionsSummaryResponse = {
+  totalOutstandingPaise: 0,
+  totalCollectedPaise: 0,
+  pendingCount: 0,
+  partialCount: 0,
+  outstandingInvoiceCount: 0,
+};
+
 export function PaymentCollectionsPage() {
-  const rawInvoices = useInvoicePaymentStore((s) => s.invoices);
-  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
-  const invoices = useMemo(
-    () => rawInvoices.map((inv) => applyEffectiveAccounting(inv, creditAdjustments)),
-    [rawInvoices, creditAdjustments],
-  );
-  const payments = useInvoicePaymentStore((s) => s.payments);
-  const recordPayment = useInvoicePaymentStore((s) => s.recordPayment);
   const user = useAuthStore((s) => s.user);
   const hasPermission = useAuthStore((s) => s.hasPermission);
 
-  // Reuse existing RBAC permission — no new permissions invented.
   const canRecordPayments = hasPermission('payments:record');
+
+  const [invoices, setInvoices] = useState<BillingHistoryInvoice[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [summary, setSummary] = useState<CollectionsSummaryResponse>(EMPTY_SUMMARY);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Partial'>('All');
@@ -43,11 +47,30 @@ export function PaymentCollectionsPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<BillingHistoryInvoice | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const idempotencyKeyRef = useRef<string | null>(null);
 
-  const summary = useMemo(
-    () => computeCollectionsSummary(rawInvoices, payments, creditAdjustments),
-    [rawInvoices, payments, creditAdjustments],
-  );
+  const loadCollections = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const [invRes, payRes, sumRes] = await Promise.all([
+        invoicesApi.listInvoices({ invoiceStatus: 'Active', page: 1, limit: 100 }),
+        paymentsApi.listPayments({ page: 1, limit: 100 }),
+        paymentsApi.getCollectionsSummary(),
+      ]);
+      setInvoices(invRes.items);
+      setPayments(payRes.items);
+      setSummary(sumRes);
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCollections();
+  }, [loadCollections, reloadToken]);
 
   const outstandingInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -78,21 +101,41 @@ export function PaymentCollectionsPage() {
     setToDate('');
   };
 
-  const handleRecordPayment = (input: RecordPaymentInput) => {
-    const result = recordPayment(input);
-    if (result.ok && result.payment && result.invoice) {
-      setFeedbackMessage(
-        `Recorded mock payment ${result.payment.receiptReference} of ${formatPaiseToINR(result.payment.amountPaise)} for ${result.invoice.invoiceNumber}. Status is now ${result.invoice.paymentStatus}.`,
-      );
+  const handleRecordPayment = async (
+    input: RecordPaymentInput,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
     }
-    return result;
+    try {
+      const result = await paymentsApi.createPayment(
+        {
+          amountPaise: input.amountPaise,
+          paymentMethod: input.paymentMethod,
+          paymentDate: input.paymentDate,
+          transactionReference: input.transactionReference,
+          notes: input.notes,
+          allocations: [{ invoiceId: input.invoiceId, amountPaise: input.amountPaise }],
+        },
+        idempotencyKeyRef.current,
+      );
+      idempotencyKeyRef.current = null;
+      const updated = result.updatedInvoices[0];
+      setFeedbackMessage(
+        `Recorded payment ${result.payment.receiptReference} of ${formatPaiseToINR(result.payment.amountPaise)} for ${updated?.invoiceNumber ?? result.payment.invoiceNumber}. Status is now ${updated?.paymentStatus ?? 'updated'}.`,
+      );
+      await loadCollections();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: extractApiError(err).message };
+    }
   };
 
   return (
     <PageContainer>
       <PageHeader
         title="Payment Collections"
-        subtitle="Track outstanding customer invoices, record mock settlements, and review payment history"
+        subtitle="Track outstanding customer invoices, record persistent settlements, and review payment receipts"
       />
 
       <div
@@ -103,11 +146,33 @@ export function PaymentCollectionsPage() {
           info
         </span>
         <span className="font-body text-body-sm">
-          <strong>Client-side prototype:</strong> Payments update the shared local store and sync
-          immediately with Billing History. No real gateway, bank, or database persistence is
-          connected.
+          <strong>Live collections ledger:</strong> Recorded payments persist atomically with
+          receipt numbers, invoice allocations, and updated customer balances.
         </span>
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[200px]">
+            <AlertBanner id="payments-load-error" variant="error">
+              {loadError}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadToken((n) => n + 1)}
+            className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {isLoading && invoices.length === 0 && payments.length === 0 && (
+        <div className="p-gutter-md rounded border border-light-outline-variant bg-light-surface font-body text-body-sm text-light-on-surface-variant">
+          Loading payment collections...
+        </div>
+      )}
 
       {feedbackMessage && (
         <AlertBanner id="payments-feedback" variant="success">
@@ -224,7 +289,7 @@ export function PaymentCollectionsPage() {
                 Outstanding Invoices
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Select any unpaid or partially paid active invoice to record a mock payment
+                Select any unpaid or partially paid active invoice to record a payment
               </p>
             </div>
             <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">

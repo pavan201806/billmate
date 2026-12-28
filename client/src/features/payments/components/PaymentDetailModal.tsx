@@ -40,7 +40,7 @@ export function PaymentDetailModal({ payment, onClose }: PaymentDetailModalProps
               {payment.receiptReference}
             </h2>
             <span className="font-body text-body-sm text-light-on-surface-variant">
-              Read-only mock payment record
+              Immutable payment receipt record
             </span>
           </div>
           <button

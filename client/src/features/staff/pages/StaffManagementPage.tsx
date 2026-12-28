@@ -1,22 +1,33 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
+import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { extractApiError } from '../../../lib/apiClient';
+import type { RoleKey } from '../../../types/auth';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatInvoiceDateTime } from '../../billing-history/utils/billingHistoryUtils';
+import { staffApi, type BackendStaffDTO } from '../api/staffApi';
 import { AccountSecurityPanel } from '../components/AccountSecurityPanel';
 import { RolePermissionsMatrix } from '../components/RolePermissionsMatrix';
 import { StaffDetailModal } from '../components/StaffDetailModal';
 import { StaffFormModal } from '../components/StaffFormModal';
 import { StaffStatusModal } from '../components/StaffStatusModal';
 import { ROLE_BADGE_CLASSES, ROLE_KEYS, ROLE_LABELS } from '../constants/rolePermissions';
-import {
-  computeStaffSummary,
-  isLastActiveOwner,
-  isSameActor,
-  useStaffStore,
-} from '../store/useStaffStore';
+import { computeStaffSummary, isLastActiveOwner, isSameActor } from '../utils/staffHelpers';
 import type { StaffAccountStatus, StaffMember } from '../types';
-import type { RoleKey } from '../../../types/auth';
+
+const mapStaffDto = (dto: BackendStaffDTO): StaffMember => ({
+  id: dto.id,
+  name: dto.fullName,
+  username: dto.username,
+  ...(dto.email ? { email: dto.email } : {}),
+  phone: dto.phone,
+  role: dto.role,
+  status: dto.status === 'ACTIVE' ? 'Active' : 'Inactive',
+  createdAt: dto.createdAt,
+  updatedAt: dto.updatedAt,
+  lastLoginAt: dto.lastLoginAt ?? null,
+});
 
 type StaffTabKey = 'directory' | 'security';
 
@@ -26,7 +37,23 @@ export function StaffManagementPage() {
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canManageStaff = hasPermission('admin:staff_settings');
 
-  const staff = useStaffStore((s) => s.staff);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+
+  const loadStaff = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const res = await staffApi.listStaff({ page: 1, limit: 100 });
+      setStaff(res.items.map(mapStaffDto));
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadStaff();
+  }, [loadStaff, reloadToken]);
 
   const [activeTab, setActiveTab] = useState<StaffTabKey>('directory');
   const [searchQuery, setSearchQuery] = useState('');
@@ -104,8 +131,8 @@ export function StaffManagementPage() {
             info
           </span>
           <span className="font-body text-body-sm">
-            <strong>Preview mock directory:</strong> Staff entries are client-side mock data only
-            and do not create real login accounts or modify backend RBAC.
+            <strong>Live staff directory:</strong> Accounts persist in MongoDB with Argon2id hashing
+            and immediate session revocation on deactivation.
           </span>
         </div>
         {toastMessage && (
@@ -118,6 +145,23 @@ export function StaffManagementPage() {
           </span>
         )}
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[200px]">
+            <AlertBanner id="staff-load-error" variant="error">
+              {loadError}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadToken((n) => n + 1)}
+            className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Section Tabs */}
       <div
@@ -611,9 +655,13 @@ export function StaffManagementPage() {
       {showAddModal && (
         <StaffFormModal
           mode="add"
+          staffList={staff}
           currentActor={currentActor}
           onClose={() => setShowAddModal(false)}
-          onSuccess={(msg) => setToastMessage(msg)}
+          onSuccess={(msg) => {
+            setToastMessage(msg);
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
 
@@ -621,9 +669,13 @@ export function StaffManagementPage() {
         <StaffFormModal
           mode="edit"
           member={editingMember}
+          staffList={staff}
           currentActor={currentActor}
           onClose={() => setEditingMember(null)}
-          onSuccess={(msg) => setToastMessage(msg)}
+          onSuccess={(msg) => {
+            setToastMessage(msg);
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
 
@@ -638,10 +690,14 @@ export function StaffManagementPage() {
       {statusTarget && (
         <StaffStatusModal
           member={statusTarget.member}
+          staffList={staff}
           nextStatus={statusTarget.nextStatus}
           currentActor={currentActor}
           onClose={() => setStatusTarget(null)}
-          onSuccess={(msg) => setToastMessage(msg)}
+          onSuccess={(msg) => {
+            setToastMessage(msg);
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
     </PageContainer>

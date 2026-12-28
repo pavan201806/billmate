@@ -5,7 +5,28 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { authApi } from '../features/auth/api/authApi';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
+import { dashboardApi, type DashboardSummaryDTO } from '../features/dashboard/api/dashboardApi';
+import { staffApi } from '../features/staff/api/staffApi';
 import type { PermissionCode, RoleKey } from '../types/auth';
+
+const OWNER_SUMMARY: DashboardSummaryDTO = {
+  inventory: { totalProducts: 42, lowStockCount: 3, outOfStockCount: 1 },
+  financials: {
+    invoiceCount: 18,
+    grossSalesPaise: 2500000,
+    returnCreditsPaise: 150000,
+    netSalesPaise: 2350000,
+    totalCollectedPaise: 1900000,
+    totalOutstandingPaise: 450000,
+    pendingInvoiceCount: 4,
+    activeCustomerCount: 12,
+  },
+};
+
+const INVENTORY_SUMMARY: DashboardSummaryDTO = {
+  inventory: { totalProducts: 42, lowStockCount: 3, outOfStockCount: 1 },
+  financials: null,
+};
 
 const renderAt = (initialEntry: string) =>
   render(
@@ -49,23 +70,31 @@ describe('Authenticated Application Shell & Dashboard', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     resetAuthStoreForTests();
+    vi.spyOn(dashboardApi, 'getSummary').mockResolvedValue(OWNER_SUMMARY);
+    vi.spyOn(staffApi, 'listStaff').mockResolvedValue({
+      items: [],
+      pagination: { page: 1, limit: 100, totalItems: 0, totalPages: 1 },
+    });
+    vi.spyOn(staffApi, 'getBusinessSettings').mockRejectedValue(new Error('Not mocked'));
   });
 
-  it('redirects unauthenticated access to shell routes back to /login', () => {
+  it('redirects unauthenticated access to shell routes back to /login', async () => {
     useAuthStore.setState({ isInitialized: true, isAuthenticated: false });
     renderAt('/billing/new');
-    expect(screen.getByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /welcome back/i })).toBeInTheDocument();
   });
 
-  it('renders AppShell, all 9 nav items for OWNER, and Dashboard widgets with preview notice', async () => {
-    const user = userEvent.setup();
+  it('renders AppShell, all 9 nav items for OWNER, and live Dashboard KPIs', async () => {
     seedAuth('OWNER', 'Owner / Administrator', ['app:full_access']);
     renderAt('/dashboard');
 
-    expect(screen.getByRole('heading', { name: /business dashboard/i })).toBeInTheDocument();
-    expect(screen.getByRole('note')).toHaveTextContent(/preview data/i);
-    expect(screen.getByText("Today's Total Sales")).toBeInTheDocument();
-    expect(screen.getByText(/recent transactions/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /business dashboard/i })).toBeInTheDocument();
+    expect(await screen.findByTestId('dash-net-sales')).toHaveTextContent('₹23,500');
+    expect(screen.getByTestId('dash-collected')).toHaveTextContent('₹19,000');
+    expect(screen.getByTestId('dash-outstanding')).toHaveTextContent('₹4,500');
+    expect(screen.getByTestId('dash-total-products')).toHaveTextContent('42');
+    expect(screen.getByTestId('dash-low-stock')).toHaveTextContent('3');
+    expect(screen.getByTestId('dash-out-of-stock')).toHaveTextContent('1');
 
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
     for (const label of [
@@ -83,10 +112,6 @@ describe('Authenticated Application Shell & Dashboard', () => {
         within(sidebar).getByRole('link', { name: new RegExp(label, 'i') }),
       ).toBeInTheDocument();
     }
-
-    // Switch Sales Trend chart range tab
-    await user.click(screen.getByRole('tab', { name: /30 days/i }));
-    expect(screen.getByText('W1')).toBeInTheDocument();
   });
 
   it('navigates between sidebar module pages', async () => {
@@ -94,16 +119,19 @@ describe('Authenticated Application Shell & Dashboard', () => {
     seedAuth('OWNER', 'Owner / Administrator', ['app:full_access']);
     renderAt('/dashboard');
 
-    const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
+    const sidebar = await screen.findByRole('complementary', { name: /primary navigation/i });
     await user.click(within(sidebar).getByRole('link', { name: /staff management/i }));
 
-    expect(screen.getByRole('heading', { name: /staff management & roles/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /staff management & roles/i }),
+    ).toBeInTheDocument();
 
     await user.click(within(sidebar).getByRole('link', { name: /^settings$/i }));
-    expect(screen.getByRole('heading', { name: /^settings$/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /^settings$/i })).toBeInTheDocument();
   });
 
-  it('filters sidebar links by role permissions and guards direct route access', () => {
+  it('filters sidebar links by role permissions and guards direct route access', async () => {
+    vi.spyOn(dashboardApi, 'getSummary').mockResolvedValue(INVENTORY_SUMMARY);
     seedAuth('BILLING', 'Billing Staff', [
       'billing:create',
       'payments:record',
@@ -111,7 +139,7 @@ describe('Authenticated Application Shell & Dashboard', () => {
     ]);
     const { unmount } = renderAt('/dashboard');
 
-    const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
+    const sidebar = await screen.findByRole('complementary', { name: /primary navigation/i });
     expect(within(sidebar).getByRole('link', { name: /new billing/i })).toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: /payment collections/i })).toBeInTheDocument();
     expect(
@@ -121,14 +149,17 @@ describe('Authenticated Application Shell & Dashboard', () => {
     expect(
       within(sidebar).queryByRole('link', { name: /reports & analytics/i }),
     ).not.toBeInTheDocument();
+    expect(await screen.findByTestId('dash-total-products')).toHaveTextContent('42');
+    expect(screen.queryByTestId('dash-net-sales')).not.toBeInTheDocument();
     unmount();
 
     // Direct URL access to restricted admin route shows Access Restricted
     renderAt('/staff');
-    expect(screen.getByRole('alert')).toHaveTextContent(/access restricted/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/access restricted/i);
   });
 
-  it('hides New Bill CTA and billing links for INVENTORY role', () => {
+  it('hides New Bill CTA, financial KPIs, and billing links for INVENTORY role', async () => {
+    vi.spyOn(dashboardApi, 'getSummary').mockResolvedValue(INVENTORY_SUMMARY);
     seedAuth('INVENTORY', 'Inventory Staff', [
       'inventory:manage_products',
       'inventory:update_stock',
@@ -136,7 +167,7 @@ describe('Authenticated Application Shell & Dashboard', () => {
     ]);
     renderAt('/dashboard');
 
-    const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
+    const sidebar = await screen.findByRole('complementary', { name: /primary navigation/i });
     expect(
       within(sidebar).getByRole('link', { name: /products & inventory/i }),
     ).toBeInTheDocument();
@@ -146,6 +177,23 @@ describe('Authenticated Application Shell & Dashboard', () => {
       within(sidebar).queryByRole('link', { name: /payment collections/i }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^new bill$/i })).not.toBeInTheDocument();
+    expect(await screen.findByTestId('dash-total-products')).toHaveTextContent('42');
+    expect(screen.queryByTestId('dash-net-sales')).not.toBeInTheDocument();
+  });
+
+  it('shows error banner and retries when dashboard summary request fails', async () => {
+    const user = userEvent.setup();
+    const spy = vi
+      .spyOn(dashboardApi, 'getSummary')
+      .mockRejectedValueOnce(new Error('Network down'))
+      .mockResolvedValueOnce(OWNER_SUMMARY);
+    seedAuth('OWNER', 'Owner / Administrator', ['app:full_access']);
+    renderAt('/dashboard');
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByTestId('dash-net-sales')).toHaveTextContent('₹23,500');
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 
   it('opens account dropdown, navigates to Change Password, and logs out cleanly', async () => {
@@ -154,7 +202,9 @@ describe('Authenticated Application Shell & Dashboard', () => {
     seedAuth('OWNER', 'Owner / Administrator', ['app:full_access']);
     renderAt('/dashboard');
 
-    await user.click(screen.getByRole('button', { name: /account menu for rajesh sharma/i }));
+    await user.click(
+      await screen.findByRole('button', { name: /account menu for rajesh sharma/i }),
+    );
     expect(screen.getByRole('menuitem', { name: /change password/i })).toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: /sign out/i }));
 
@@ -171,7 +221,7 @@ describe('Authenticated Application Shell & Dashboard', () => {
     seedAuth('OWNER', 'Owner / Administrator', ['app:full_access']);
     renderAt('/dashboard');
 
-    const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
+    const sidebar = await screen.findByRole('complementary', { name: /primary navigation/i });
     expect(sidebar.className).toContain('-translate-x-full');
 
     await user.click(screen.getByRole('button', { name: /open navigation menu/i }));

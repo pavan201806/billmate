@@ -1,16 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
 import { formatShortDate } from '../../reports/utils/dateRangeUtils';
+import { returnsApi } from '../api/returnsApi';
 import { ProcessRefundModal } from '../components/ProcessRefundModal';
 import { ReturnDetailModal } from '../components/ReturnDetailModal';
 import { ReturnFormModal } from '../components/ReturnFormModal';
-import { useSalesReturnStore } from '../store/useSalesReturnStore';
-import type { RefundStatus, ReturnStatus, SalesReturnRecord } from '../types';
-import { computeSalesReturnsSummary } from '../utils/returnCalculations';
+import type {
+  RefundRecord,
+  RefundStatus,
+  ReturnStatus,
+  SalesReturnRecord,
+  SalesReturnsSummary,
+} from '../types';
 
 const REFUND_BADGE: Record<RefundStatus, string> = {
   'Not Eligible': 'bg-light-surface-container text-light-on-surface-variant',
@@ -28,8 +34,18 @@ export function SalesReturnsPage() {
   const canApplyRestock = hasPermission('inventory:update_stock');
   const canProcessRefund = hasPermission('billing:cancel_adjust');
 
-  const returns = useSalesReturnStore((s) => s.returns);
-  const refundLedger = useSalesReturnStore((s) => s.refundLedger);
+  const [returns, setReturns] = useState<SalesReturnRecord[]>([]);
+  const [refundLedger, setRefundLedger] = useState<RefundRecord[]>([]);
+  const [summary, setSummary] = useState<SalesReturnsSummary>({
+    totalReturns: 0,
+    totalReturnedQuantity: 0,
+    totalRefundedPaise: 0,
+    pendingRefundCount: 0,
+    pendingRefundAmountPaise: 0,
+  });
+  const [totalPages, setTotalPages] = useState(1);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
@@ -44,33 +60,35 @@ export function SalesReturnsPage() {
   const [refundingReturn, setRefundingReturn] = useState<SalesReturnRecord | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const summary = useMemo(
-    () => computeSalesReturnsSummary(returns, refundLedger),
-    [returns, refundLedger],
-  );
+  const loadData = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const [retRes, refRes] = await Promise.all([
+        returnsApi.listReturns({
+          page: currentPage,
+          limit: pageSize,
+          search: searchQuery.trim() || undefined,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
+          refundStatus: refundStatusFilter === 'All' ? undefined : refundStatusFilter,
+        }),
+        returnsApi.listRefunds({ page: 1, limit: 100 }),
+      ]);
+      setReturns(retRes.items);
+      setSummary(retRes.summary);
+      setTotalPages(retRes.pagination.totalPages);
+      setRefundLedger(refRes.items);
+    } catch (err) {
+      setLoadError(extractApiError(err).message);
+    }
+  }, [currentPage, pageSize, searchQuery, fromDate, toDate, refundStatusFilter]);
 
-  const filteredReturns = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return returns.filter((ret) => {
-      if (returnStatusFilter !== 'All' && ret.returnStatus !== returnStatusFilter) return false;
-      if (refundStatusFilter !== 'All' && ret.refundStatus !== refundStatusFilter) return false;
-      if (fromDate && ret.returnDate < fromDate) return false;
-      if (toDate && ret.returnDate > toDate) return false;
-      if (!q) return true;
-      return (
-        ret.returnNumber.toLowerCase().includes(q) ||
-        ret.invoiceNumber.toLowerCase().includes(q) ||
-        ret.customerName.toLowerCase().includes(q)
-      );
-    });
-  }, [returns, searchQuery, returnStatusFilter, refundStatusFilter, fromDate, toDate]);
+  useEffect(() => {
+    void loadData();
+  }, [loadData, reloadToken]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredReturns.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedReturns = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredReturns.slice(start, start + pageSize);
-  }, [filteredReturns, safePage, pageSize]);
+  const paginatedReturns = returns;
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -122,11 +140,28 @@ export function SalesReturnsPage() {
           info
         </span>
         <span className="font-body text-body-sm">
-          <strong>Client-side preview:</strong> Outgoing refunds are tracked in a dedicated mock
-          refund ledger separate from incoming Payment Collections. No external payment gateways are
-          connected.
+          <strong>Live credit-note-first ledger:</strong> Sales returns reduce unpaid invoice
+          balances before creating refundable excess. Outgoing refunds persist in a separate ledger
+          isolated from incoming Payment Collections.
         </span>
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[200px]">
+            <AlertBanner id="returns-load-error" variant="error">
+              {loadError}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReloadToken((n) => n + 1)}
+            className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <AlertBanner id="returns-feedback" variant="success">
@@ -654,8 +689,13 @@ export function SalesReturnsPage() {
         <ReturnFormModal
           createdBy={actorName}
           canApplyRestock={canApplyRestock}
+          existingReturns={returns}
+          refundLedger={refundLedger}
           onClose={() => setShowCreateModal(false)}
-          onSuccess={(msg) => setFeedback(msg)}
+          onSuccess={(msg) => {
+            setFeedback(msg);
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
 
@@ -672,7 +712,10 @@ export function SalesReturnsPage() {
           salesReturn={refundingReturn}
           processedBy={actorName}
           onClose={() => setRefundingReturn(null)}
-          onSuccess={(msg) => setFeedback(msg)}
+          onSuccess={(msg) => {
+            setFeedback(msg);
+            setReloadToken((n) => n + 1);
+          }}
         />
       )}
     </PageContainer>
