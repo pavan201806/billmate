@@ -17,6 +17,7 @@ import { CustomersPage } from '../features/customers/pages/CustomersPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
 import { PaymentCollectionsPage } from '../features/payments/pages/PaymentCollectionsPage';
 import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
+import { ReportsAnalyticsPage } from '../features/reports/pages/ReportsAnalyticsPage';
 
 export function AppRoutes() {
   return (
@@ -104,12 +105,7 @@ export function AppRoutes() {
               <PermissionRoute
                 requiredAnyPermissions={['reports:export', 'inventory:view_reports']}
               >
-                <ModulePlaceholderPage
-                  title="Reports & Analytics"
-                  icon="bar_chart"
-                  description="Sales, collection, outstanding, and inventory analytics with PDF and Excel exports."
-                  phaseLabel="Phase 5"
-                />
+                <ReportsAnalyticsPage />
               </PermissionRoute>
             }
           />
