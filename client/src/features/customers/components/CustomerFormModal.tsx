@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { formatPaiseToINR, parseRupeesToPaise } from '../../billing/utils/billingCalculations';
-import { customerFormSchema } from '../schemas/customerSchemas';
+import { customerFormSchema, editCustomerFormSchema } from '../schemas/customerSchemas';
 import type { CreateCustomerInput, Customer, CustomerType, UpdateCustomerInput } from '../types';
 
 interface CustomerMutationResponse {
@@ -13,9 +13,15 @@ interface CustomerMutationResponse {
 interface CustomerFormModalProps {
   mode: 'add' | 'edit';
   initialCustomer?: Customer | null;
+  isSubmitting?: boolean;
   onClose: () => void;
-  onSubmitAdd: (input: CreateCustomerInput) => CustomerMutationResponse;
-  onSubmitEdit: (id: string, input: UpdateCustomerInput) => CustomerMutationResponse;
+  onSubmitAdd: (
+    input: CreateCustomerInput,
+  ) => Promise<CustomerMutationResponse> | CustomerMutationResponse;
+  onSubmitEdit: (
+    id: string,
+    input: UpdateCustomerInput,
+  ) => Promise<CustomerMutationResponse> | CustomerMutationResponse;
 }
 
 const paiseToInputString = (paise: number | undefined): string => {
@@ -27,6 +33,7 @@ const paiseToInputString = (paise: number | undefined): string => {
 export function CustomerFormModal({
   mode,
   initialCustomer,
+  isSubmitting = false,
   onClose,
   onSubmitAdd,
   onSubmitEdit,
@@ -46,6 +53,7 @@ export function CustomerFormModal({
   const [creditLimit, setCreditLimit] = useState(
     isEdit ? paiseToInputString(initialCustomer?.creditLimitPaise) : '',
   );
+  const [openingBalance, setOpeningBalance] = useState('0');
   const [address, setAddress] = useState(isEdit ? (initialCustomer?.address ?? '') : '');
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -53,16 +61,68 @@ export function CustomerFormModal({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !isSubmitting) onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [onClose, isSubmitting]);
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
     setFieldErrors({});
+
+    if (isEdit && initialCustomer) {
+      const parsed = editCustomerFormSchema.safeParse({
+        customerCode,
+        name,
+        phone,
+        email,
+        customerType,
+        address,
+        gstin,
+        creditLimit,
+      });
+
+      if (!parsed.success) {
+        const nextErrors: Record<string, string> = {};
+        for (const issue of parsed.error.issues) {
+          const key = String(issue.path[0] ?? 'form');
+          if (!nextErrors[key]) {
+            nextErrors[key] = issue.message;
+          }
+        }
+        setFieldErrors(nextErrors);
+        setErrorMessage(Object.values(nextErrors)[0] ?? 'Please review the highlighted fields.');
+        return;
+      }
+
+      const creditLimitPaise = parsed.data.creditLimit
+        ? (parseRupeesToPaise(parsed.data.creditLimit) ?? undefined)
+        : undefined;
+
+      const result = await onSubmitEdit(initialCustomer.id, {
+        customerCode: parsed.data.customerCode,
+        name: parsed.data.name,
+        phone: parsed.data.phone,
+        email: parsed.data.email,
+        customerType: parsed.data.customerType,
+        address: parsed.data.address,
+        gstin: parsed.data.gstin,
+        creditLimitPaise,
+      });
+
+      if (!result.ok) {
+        setErrorMessage(result.error ?? 'Could not save customer.');
+        if (result.field && result.error) {
+          setFieldErrors({ [result.field]: result.error });
+        }
+        return;
+      }
+
+      onClose();
+      return;
+    }
 
     const parsed = customerFormSchema.safeParse({
       customerCode,
@@ -73,6 +133,7 @@ export function CustomerFormModal({
       address,
       gstin,
       creditLimit,
+      openingBalance,
     });
 
     if (!parsed.success) {
@@ -91,8 +152,11 @@ export function CustomerFormModal({
     const creditLimitPaise = parsed.data.creditLimit
       ? (parseRupeesToPaise(parsed.data.creditLimit) ?? undefined)
       : undefined;
+    const openingBalancePaise = parsed.data.openingBalance
+      ? (parseRupeesToPaise(parsed.data.openingBalance) ?? 0)
+      : 0;
 
-    const payload = {
+    const result = await onSubmitAdd({
       customerCode: parsed.data.customerCode,
       name: parsed.data.name,
       phone: parsed.data.phone,
@@ -101,10 +165,8 @@ export function CustomerFormModal({
       address: parsed.data.address,
       gstin: parsed.data.gstin,
       creditLimitPaise,
-    };
-
-    const result =
-      isEdit && initialCustomer ? onSubmitEdit(initialCustomer.id, payload) : onSubmitAdd(payload);
+      openingBalancePaise,
+    });
 
     if (!result.ok) {
       setErrorMessage(result.error ?? 'Could not save customer.');
@@ -122,12 +184,14 @@ export function CustomerFormModal({
       fieldErrors[field]
         ? 'border-light-error focus:border-light-error focus:ring-light-error'
         : 'border-light-outline-variant focus:border-light-primary-container focus:ring-light-primary-container'
-    } font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:ring-1 focus:outline-none`;
+    } font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:ring-1 focus:outline-none disabled:opacity-60`;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-light-on-surface/50"
-      onClick={onClose}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
     >
       <div
         role="dialog"
@@ -146,12 +210,13 @@ export function CustomerFormModal({
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
               {isEdit
-                ? 'Update customer profile details. Outstanding balances are read-only here.'
-                : 'Add a wholesale or retail customer to the shared local directory.'}
+                ? 'Update customer profile details. Opening and outstanding balances are read-only here.'
+                : 'Add a wholesale or retail customer to the persistent directory.'}
             </p>
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
             aria-label="Close customer form"
             className="p-1 rounded text-light-on-surface-variant hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
@@ -177,6 +242,7 @@ export function CustomerFormModal({
               <input
                 id="cust-name"
                 type="text"
+                disabled={isSubmitting}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g., Ravi Stores"
@@ -189,14 +255,15 @@ export function CustomerFormModal({
 
             <div className="flex flex-col gap-gutter-xs">
               <label htmlFor="cust-code" className="font-label text-label-md text-light-on-surface">
-                Customer Code *
+                {isEdit ? 'Customer Code *' : 'Customer Code (Optional)'}
               </label>
               <input
                 id="cust-code"
                 type="text"
+                disabled={isSubmitting}
                 value={customerCode}
                 onChange={(e) => setCustomerCode(e.target.value.toUpperCase())}
-                placeholder="e.g., CUST-1005"
+                placeholder={isEdit ? 'CUST-1005' : 'Auto-generated if blank'}
                 className={`${inputClass('customerCode')} font-mono uppercase`}
               />
               {fieldErrors.customerCode && (
@@ -216,6 +283,7 @@ export function CustomerFormModal({
               <input
                 id="cust-phone"
                 type="tel"
+                disabled={isSubmitting}
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="10-digit mobile number"
@@ -234,6 +302,7 @@ export function CustomerFormModal({
               </label>
               <select
                 id="cust-type"
+                disabled={isSubmitting}
                 value={customerType}
                 onChange={(e) => setCustomerType(e.target.value as CustomerType)}
                 className={inputClass('customerType')}
@@ -253,6 +322,7 @@ export function CustomerFormModal({
               <input
                 id="cust-email"
                 type="email"
+                disabled={isSubmitting}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="accounts@example.com"
@@ -275,6 +345,7 @@ export function CustomerFormModal({
               <input
                 id="cust-gstin"
                 type="text"
+                disabled={isSubmitting}
                 value={gstin}
                 onChange={(e) => setGstin(e.target.value.toUpperCase())}
                 placeholder="e.g., 29AABCR1234F1Z5"
@@ -298,6 +369,7 @@ export function CustomerFormModal({
                 id="cust-credit-limit"
                 type="text"
                 inputMode="decimal"
+                disabled={isSubmitting}
                 value={creditLimit}
                 onChange={(e) => setCreditLimit(e.target.value)}
                 placeholder="0"
@@ -310,6 +382,35 @@ export function CustomerFormModal({
               )}
             </div>
 
+            {!isEdit && (
+              <div className="sm:col-span-2 flex flex-col gap-gutter-xs">
+                <label
+                  htmlFor="cust-opening-balance"
+                  className="font-label text-label-md text-light-on-surface"
+                >
+                  Opening Balance (₹, Optional)
+                </label>
+                <input
+                  id="cust-opening-balance"
+                  type="text"
+                  inputMode="decimal"
+                  disabled={isSubmitting}
+                  value={openingBalance}
+                  onChange={(e) => setOpeningBalance(e.target.value)}
+                  placeholder="0"
+                  className={`${inputClass('openingBalance')} tabular-nums`}
+                />
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Recorded separately from future invoice-derived dues and locked after creation.
+                </span>
+                {fieldErrors.openingBalance && (
+                  <span className="font-body text-label-sm text-light-error">
+                    {fieldErrors.openingBalance}
+                  </span>
+                )}
+              </div>
+            )}
+
             <div className="sm:col-span-2 flex flex-col gap-gutter-xs">
               <label
                 htmlFor="cust-address"
@@ -320,6 +421,7 @@ export function CustomerFormModal({
               <textarea
                 id="cust-address"
                 rows={2}
+                disabled={isSubmitting}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 placeholder="Shop/Door No, Street, Area, City"
@@ -349,8 +451,8 @@ export function CustomerFormModal({
                   className="w-full px-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-md text-light-on-surface-variant cursor-not-allowed tabular-nums"
                 />
                 <span className="font-body text-label-sm text-light-on-surface-variant">
-                  Outstanding balances cannot be modified here and are updated only through billing
-                  and payment collection workflows.
+                  Opening balance ({formatPaiseToINR(initialCustomer.openingBalancePaise ?? 0)}) and
+                  derived outstanding balances cannot be modified through profile edits.
                 </span>
               </div>
             )}
@@ -359,16 +461,18 @@ export function CustomerFormModal({
           <div className="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md"
+              className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md disabled:opacity-60"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-gutter-lg py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md transition-colors duration-state-change"
+              disabled={isSubmitting}
+              className="px-gutter-lg py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md transition-colors duration-state-change disabled:opacity-60"
             >
-              {isEdit ? 'Save Changes' : 'Add Customer'}
+              {isSubmitting ? 'Saving...' : isEdit ? 'Save Changes' : 'Add Customer'}
             </button>
           </div>
         </form>

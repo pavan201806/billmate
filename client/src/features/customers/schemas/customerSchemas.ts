@@ -8,15 +8,7 @@ const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
 export const normalizeCustomerPhone = (raw: string): string =>
   raw.trim().replace(/[\s-]/g, '').replace(/^\+91/, '');
 
-export const customerFormSchema = z.object({
-  customerCode: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(
-      CUSTOMER_CODE_REGEX,
-      'Customer code must be 3–24 uppercase letters, numbers, hyphens, or underscores.',
-    ),
+const baseCustomerFields = {
   name: z
     .string()
     .trim()
@@ -62,4 +54,37 @@ export const customerFormSchema = z.object({
       (val) => !val || parseRupeesToPaise(val) !== null,
       'Credit limit must be a non-negative amount (max 2 decimal places).',
     ),
+};
+
+export const customerFormSchema = z.object({
+  customerCode: z
+    .string()
+    .trim()
+    .optional()
+    .transform((val) => (val ? val.toUpperCase() : undefined))
+    .refine(
+      (val) => !val || CUSTOMER_CODE_REGEX.test(val),
+      'Customer code must be 3–24 uppercase letters, numbers, hyphens, or underscores.',
+    ),
+  ...baseCustomerFields,
+  openingBalance: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (val) => !val || parseRupeesToPaise(val) !== null,
+      'Opening balance must be a non-negative amount (max 2 decimal places).',
+    ),
+});
+
+export const editCustomerFormSchema = z.object({
+  customerCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(
+      CUSTOMER_CODE_REGEX,
+      'Customer code must be 3–24 uppercase letters, numbers, hyphens, or underscores.',
+    ),
+  ...baseCustomerFields,
 });

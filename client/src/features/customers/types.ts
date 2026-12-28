@@ -2,6 +2,12 @@ export type CustomerType = 'Wholesale' | 'Retail';
 
 export type CustomerStatus = 'Active' | 'Inactive';
 
+export type BackendCustomerType = 'WHOLESALE' | 'RETAIL';
+
+export type BackendCustomerStatus = 'ACTIVE' | 'INACTIVE';
+
+export type CustomerSortField = 'name' | 'createdAt' | 'creditLimit' | 'openingBalance';
+
 /**
  * Canonical Customer model shared by Customer Management and New Billing (POS).
  * All monetary fields are stored strictly in integer paise (₹1 = 100 paise).
@@ -16,6 +22,9 @@ export interface Customer {
   address?: string;
   gstin?: string;
   creditLimitPaise?: number;
+  /** Explicit opening receivable balance stored separately from invoice-derived dues. */
+  openingBalancePaise?: number;
+  /** Derived live outstanding balance (openingBalancePaise + active invoice dues once Tasks 4/5/8 ship). */
   outstandingBalancePaise: number;
   status: CustomerStatus;
   createdAt: string;
@@ -23,7 +32,8 @@ export interface Customer {
 }
 
 export interface CreateCustomerInput {
-  customerCode: string;
+  /** Optional: server auto-generates CUST-XXXX via business-scoped Counter when omitted. */
+  customerCode?: string;
   name: string;
   phone: string;
   email?: string;
@@ -31,6 +41,7 @@ export interface CreateCustomerInput {
   address?: string;
   gstin?: string;
   creditLimitPaise?: number;
+  openingBalancePaise?: number;
 }
 
 export interface UpdateCustomerInput {
@@ -42,6 +53,40 @@ export interface UpdateCustomerInput {
   address?: string;
   gstin?: string;
   creditLimitPaise?: number;
+}
+
+export interface CustomerListQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  customerType?: BackendCustomerType;
+  balanceStatus?: 'DUE' | 'SETTLED';
+  status?: 'ACTIVE' | 'INACTIVE' | 'ALL';
+  sortBy?: CustomerSortField;
+  sortOrder?: 'asc' | 'desc';
+}
+
+export interface CustomerPaginationMeta {
+  page: number;
+  limit: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+export interface CustomerSummaryCounts {
+  total: number;
+  active: number;
+  inactiveCount: number;
+  wholesale: number;
+  retail: number;
+  withDues: number;
+  totalOutstandingPaise: number;
+}
+
+export interface CustomerListResponse {
+  items: Customer[];
+  pagination: CustomerPaginationMeta;
+  summary: CustomerSummaryCounts;
 }
 
 /**

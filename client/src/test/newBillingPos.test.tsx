@@ -5,8 +5,27 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
 import { useCustomerStore } from '../features/customers/store/useCustomerStore';
+import { INITIAL_CUSTOMERS } from '../features/customers/data/mockCustomers';
 import { INITIAL_PRODUCTS } from '../features/products/data/mockProducts';
 import { useProductStore } from '../features/products/store/useProductStore';
+
+vi.mock('../features/customers/api/customersApi', () => ({
+  customersApi: {
+    listCustomers: vi.fn(async () => ({
+      items: INITIAL_CUSTOMERS.map((c) => ({ ...c })),
+      pagination: { page: 1, limit: 100, totalItems: INITIAL_CUSTOMERS.length, totalPages: 1 },
+      summary: {
+        total: INITIAL_CUSTOMERS.length,
+        active: INITIAL_CUSTOMERS.length,
+        inactiveCount: 0,
+        wholesale: 3,
+        retail: 1,
+        withDues: 3,
+        totalOutstandingPaise: 1440000,
+      },
+    })),
+  },
+}));
 
 vi.mock('../features/products/api/productsApi', () => ({
   productsApi: {

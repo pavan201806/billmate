@@ -25,11 +25,19 @@ export function NewBillingPage() {
   const fetchProducts = useProductStore((s) => s.fetchProducts);
   const fetchCategories = useProductStore((s) => s.fetchCategories);
   const allCustomers = useCustomerStore((s) => s.customers);
+  const fetchCustomers = useCustomerStore((s) => s.fetchCustomers);
 
   useEffect(() => {
     void fetchCategories('ACTIVE');
     void fetchProducts({ status: 'ACTIVE', page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc' });
-  }, [fetchCategories, fetchProducts]);
+    void fetchCustomers({
+      status: 'ACTIVE',
+      page: 1,
+      limit: 100,
+      sortBy: 'name',
+      sortOrder: 'asc',
+    });
+  }, [fetchCategories, fetchProducts, fetchCustomers]);
 
   const activeCategoryNames = useMemo(
     () => categories.filter((c) => c.isActive).map((c) => c.name),
@@ -170,9 +178,8 @@ export function NewBillingPage() {
           info
         </span>
         <span className="font-body text-body-sm">
-          <strong>Preview notice:</strong> Product catalog loads from the database; customers use
-          sample mock data. Checkout displays a review modal only and does not persist invoices or
-          deduct stock.
+          <strong>Preview notice:</strong> Product catalog and customers load from the database.
+          Checkout displays a review modal only and does not persist invoices or deduct stock yet.
         </span>
       </div>
 

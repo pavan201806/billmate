@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
@@ -12,21 +12,52 @@ import { CustomerDetailModal } from '../components/CustomerDetailModal';
 import { CustomerFormModal } from '../components/CustomerFormModal';
 import { CustomerStatusModal } from '../components/CustomerStatusModal';
 import { useCustomerStore } from '../store/useCustomerStore';
-import type { CreateCustomerInput, Customer, CustomerType, UpdateCustomerInput } from '../types';
+import type {
+  CreateCustomerInput,
+  Customer,
+  CustomerListQuery,
+  CustomerType,
+  UpdateCustomerInput,
+} from '../types';
+
+const TYPE_FILTER_MAP = {
+  Wholesale: 'WHOLESALE',
+  Retail: 'RETAIL',
+} as const;
+
+const BALANCE_FILTER_MAP = {
+  Due: 'DUE',
+  Settled: 'SETTLED',
+} as const;
+
+const STATUS_FILTER_MAP = {
+  Active: 'ACTIVE',
+  Inactive: 'INACTIVE',
+  All: 'ALL',
+} as const;
 
 export function CustomersPage() {
   const customers = useCustomerStore((s) => s.customers);
+  const pagination = useCustomerStore((s) => s.pagination);
+  const summary = useCustomerStore((s) => s.summary);
+  const isLoading = useCustomerStore((s) => s.isLoading);
+  const isMutating = useCustomerStore((s) => s.isMutating);
+  const error = useCustomerStore((s) => s.error);
+
+  const fetchCustomers = useCustomerStore((s) => s.fetchCustomers);
+  const createCustomerApi = useCustomerStore((s) => s.createCustomerApi);
+  const updateCustomerApi = useCustomerStore((s) => s.updateCustomerApi);
+  const setCustomerStatusApi = useCustomerStore((s) => s.setCustomerStatusApi);
+
   const invoices = useInvoicePaymentStore((s) => s.invoices);
   const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
-  const addCustomer = useCustomerStore((s) => s.addCustomer);
-  const updateCustomer = useCustomerStore((s) => s.updateCustomer);
-  const setCustomerStatus = useCustomerStore((s) => s.setCustomerStatus);
   const hasPermission = useAuthStore((s) => s.hasPermission);
 
   // Reuse existing RBAC permission ("Create bills & search customers") — no new permission invented.
   const canManageCustomers = hasPermission('billing:create');
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'All' | CustomerType>('All');
   const [balanceFilter, setBalanceFilter] = useState<'All' | 'Due' | 'Settled'>('All');
   const [statusFilter, setStatusFilter] = useState<'Active' | 'Inactive' | 'All'>('Active');
@@ -38,66 +69,50 @@ export function CustomersPage() {
   );
   const [viewingCustomer, setViewingCustomer] = useState<Customer | null>(null);
   const [statusTarget, setStatusTarget] = useState<Customer | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
-  const summary = useMemo(() => {
-    const active = customers.filter((c) => c.status === 'Active');
-    const inactiveCount = customers.length - active.length;
-    let wholesale = 0;
-    let retail = 0;
-    let withDues = 0;
-    let totalOutstandingPaise = 0;
-    let totalInvoiceDuesNetPaise = 0;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
-    for (const c of active) {
-      if (c.customerType === 'Wholesale') wholesale += 1;
-      else retail += 1;
-      if (c.outstandingBalancePaise > 0) {
-        withDues += 1;
-        totalOutstandingPaise += c.outstandingBalancePaise;
-      }
-      totalInvoiceDuesNetPaise += getCustomerEffectiveInvoiceDuesPaise(
-        c.id,
-        invoices,
-        creditAdjustments,
+  const currentQuery = useMemo<CustomerListQuery>(
+    () => ({
+      page: currentPage,
+      limit: pageSize,
+      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      ...(typeFilter !== 'All' ? { customerType: TYPE_FILTER_MAP[typeFilter] } : {}),
+      ...(balanceFilter !== 'All' ? { balanceStatus: BALANCE_FILTER_MAP[balanceFilter] } : {}),
+      status: STATUS_FILTER_MAP[statusFilter],
+      sortBy: 'name',
+      sortOrder: 'asc',
+    }),
+    [currentPage, pageSize, debouncedSearch, typeFilter, balanceFilter, statusFilter],
+  );
+
+  useEffect(() => {
+    void fetchCustomers(currentQuery);
+  }, [fetchCustomers, currentQuery]);
+
+  const reloadCustomers = useCallback(async () => {
+    await fetchCustomers(currentQuery);
+  }, [fetchCustomers, currentQuery]);
+
+  const totalInvoiceDuesNetPaise = useMemo(() => {
+    if (creditAdjustments.length === 0) return 0;
+    return customers
+      .filter((c) => c.status === 'Active')
+      .reduce(
+        (sum, c) => sum + getCustomerEffectiveInvoiceDuesPaise(c.id, invoices, creditAdjustments),
+        0,
       );
-    }
-
-    return {
-      total: active.length,
-      inactiveCount,
-      wholesale,
-      retail,
-      withDues,
-      totalOutstandingPaise,
-      totalInvoiceDuesNetPaise,
-    };
   }, [customers, invoices, creditAdjustments]);
 
-  const filteredCustomers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return customers
-      .filter((customer) => {
-        if (statusFilter !== 'All' && customer.status !== statusFilter) return false;
-        if (typeFilter !== 'All' && customer.customerType !== typeFilter) return false;
-        if (balanceFilter === 'Due' && customer.outstandingBalancePaise <= 0) return false;
-        if (balanceFilter === 'Settled' && customer.outstandingBalancePaise > 0) return false;
-        if (!q) return true;
-        return (
-          customer.name.toLowerCase().includes(q) ||
-          customer.phone.toLowerCase().includes(q) ||
-          customer.customerCode.toLowerCase().includes(q)
-        );
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [customers, searchQuery, typeFilter, balanceFilter, statusFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredCustomers.length / pageSize));
+  const totalPages = Math.max(1, pagination.totalPages);
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedCustomers = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredCustomers.slice(start, start + pageSize);
-  }, [filteredCustomers, safePage, pageSize]);
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
@@ -107,41 +122,48 @@ export function CustomersPage() {
 
   const handleClearFilters = () => {
     setSearchQuery('');
+    setDebouncedSearch('');
     setTypeFilter('All');
     setBalanceFilter('All');
     setStatusFilter('Active');
     setCurrentPage(1);
   };
 
-  const handleAddSubmit = (input: CreateCustomerInput) => {
-    const res = addCustomer(input);
+  const handleAddSubmit = async (input: CreateCustomerInput) => {
+    const res = await createCustomerApi(input);
     if (res.ok && res.customer) {
       setFeedbackMessage(
         `Added "${res.customer.name}" (${res.customer.customerCode}) to the customer directory.`,
       );
+      await reloadCustomers();
     }
     return res;
   };
 
-  const handleEditSubmit = (id: string, input: UpdateCustomerInput) => {
-    const res = updateCustomer(id, input);
+  const handleEditSubmit = async (id: string, input: UpdateCustomerInput) => {
+    const res = await updateCustomerApi(id, input);
     if (res.ok && res.customer) {
       setFeedbackMessage(`Updated "${res.customer.name}" (${res.customer.customerCode}).`);
+      await reloadCustomers();
     }
     return res;
   };
 
-  const handleConfirmStatusChange = (customer: Customer) => {
+  const handleConfirmStatusChange = async (customer: Customer) => {
+    setStatusError(null);
     const nextStatus = customer.status === 'Active' ? 'Inactive' : 'Active';
-    const res = setCustomerStatus(customer.id, nextStatus);
-    if (res.ok) {
-      setFeedbackMessage(
-        nextStatus === 'Inactive'
-          ? `Deactivated "${customer.name}". They are now hidden from POS customer selection.`
-          : `Reactivated "${customer.name}". They are now selectable on POS.`,
-      );
+    const res = await setCustomerStatusApi(customer.id, nextStatus);
+    if (!res.ok) {
+      setStatusError(res.error ?? 'Could not update customer status.');
+      return;
     }
+    setFeedbackMessage(
+      nextStatus === 'Inactive'
+        ? `Deactivated "${customer.name}". They are now hidden from POS customer selection.`
+        : `Reactivated "${customer.name}". They are now selectable on POS.`,
+    );
     setStatusTarget(null);
+    await reloadCustomers();
   };
 
   return (
@@ -168,23 +190,27 @@ export function CustomersPage() {
         }
       />
 
-      <div
-        role="note"
-        className="px-gutter-md py-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-center gap-gutter-sm"
-      >
-        <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
-          info
-        </span>
-        <span className="font-body text-body-sm">
-          <strong>Client-side directory preview:</strong> Updates sync immediately with New Billing
-          (POS) using shared local state. Database persistence is not connected yet.
-        </span>
-      </div>
-
       {feedbackMessage && (
         <AlertBanner id="customers-feedback" variant="success">
           {feedbackMessage}
         </AlertBanner>
+      )}
+
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div className="flex-1 min-w-[240px]">
+            <AlertBanner id="customers-load-error" variant="error">
+              {error}
+            </AlertBanner>
+          </div>
+          <button
+            type="button"
+            onClick={() => void reloadCustomers()}
+            className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-primary hover:bg-light-primary-tint font-label text-label-md whitespace-nowrap"
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       {/* KPI Summary Row */}
@@ -283,11 +309,10 @@ export function CustomersPage() {
             </span>
           </div>
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            Accounts with pending balance
+            Opening balances recorded
             {creditAdjustments.length > 0 && (
               <span className="block text-on-info-container tabular-nums">
-                Live invoice dues (net of returns):{' '}
-                {formatPaiseToINR(summary.totalInvoiceDuesNetPaise)}
+                Live invoice dues (net of returns): {formatPaiseToINR(totalInvoiceDuesNetPaise)}
               </span>
             )}
           </span>
@@ -313,7 +338,7 @@ export function CustomersPage() {
               </p>
             </div>
             <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-              Showing {paginatedCustomers.length} of {filteredCustomers.length} customers
+              Showing {customers.length} of {pagination.totalItems} customers
             </span>
           </div>
 
@@ -398,7 +423,11 @@ export function CustomersPage() {
           )}
         </div>
 
-        {paginatedCustomers.length === 0 ? (
+        {isLoading ? (
+          <div className="p-gutter-xl text-center font-body text-body-sm text-light-on-surface-variant">
+            Loading customers...
+          </div>
+        ) : customers.length === 0 ? (
           <div className="p-gutter-xl text-center flex flex-col items-center gap-gutter-xs">
             <span
               className="material-symbols-outlined text-[30px] text-light-outline"
@@ -447,7 +476,7 @@ export function CustomersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-light-outline-variant">
-                  {paginatedCustomers.map((customer) => (
+                  {customers.map((customer) => (
                     <tr
                       key={customer.id}
                       className="hover:bg-light-surface-container-low transition-colors duration-state-change"
@@ -533,7 +562,10 @@ export function CustomersPage() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setStatusTarget(customer)}
+                                onClick={() => {
+                                  setStatusError(null);
+                                  setStatusTarget(customer);
+                                }}
                                 aria-label={`${customer.status === 'Active' ? 'Deactivate' : 'Reactivate'} ${customer.name}`}
                                 className={`px-2 py-1 rounded font-label text-label-sm ${
                                   customer.status === 'Active'
@@ -555,7 +587,7 @@ export function CustomersPage() {
 
             {/* Mobile Card Layout */}
             <div className="md:hidden divide-y divide-light-outline-variant">
-              {paginatedCustomers.map((customer) => (
+              {customers.map((customer) => (
                 <article key={customer.id} className="p-gutter-md flex flex-col gap-gutter-sm">
                   <div className="flex items-start justify-between gap-gutter-sm">
                     <div className="flex flex-col min-w-0">
@@ -615,7 +647,10 @@ export function CustomersPage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setStatusTarget(customer)}
+                          onClick={() => {
+                            setStatusError(null);
+                            setStatusTarget(customer);
+                          }}
                           className={`px-3 py-1.5 rounded border border-light-outline-variant font-label text-label-sm ${
                             customer.status === 'Active'
                               ? 'bg-light-error-container text-light-on-error-container'
@@ -664,7 +699,7 @@ export function CustomersPage() {
             <div className="inline-flex items-center gap-1">
               <button
                 type="button"
-                disabled={safePage <= 1}
+                disabled={safePage <= 1 || isLoading}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -672,7 +707,7 @@ export function CustomersPage() {
               </button>
               <button
                 type="button"
-                disabled={safePage >= totalPages}
+                disabled={safePage >= totalPages || isLoading}
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 className="px-2.5 py-1 rounded border border-light-outline-variant bg-light-surface text-light-on-surface font-label text-label-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
@@ -687,6 +722,7 @@ export function CustomersPage() {
         <CustomerFormModal
           mode={formState.mode}
           initialCustomer={formState.customer}
+          isSubmitting={isMutating}
           onClose={() => setFormState(null)}
           onSubmitAdd={handleAddSubmit}
           onSubmitEdit={handleEditSubmit}
@@ -705,8 +741,13 @@ export function CustomersPage() {
 
       <CustomerStatusModal
         customer={statusTarget}
-        onClose={() => setStatusTarget(null)}
-        onConfirm={handleConfirmStatusChange}
+        isSubmitting={isMutating}
+        error={statusError}
+        onClose={() => {
+          setStatusError(null);
+          setStatusTarget(null);
+        }}
+        onConfirm={(customer) => void handleConfirmStatusChange(customer)}
       />
     </PageContainer>
   );

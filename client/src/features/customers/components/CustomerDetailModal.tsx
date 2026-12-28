@@ -128,9 +128,16 @@ export function CustomerDetailModal({
             </span>
           </div>
           <div className="sm:col-span-2 p-gutter-sm rounded bg-warning-container/60 border border-light-outline-variant flex items-center justify-between gap-2">
-            <span className="font-label text-label-sm text-on-warning-container">
-              Current Outstanding Balance
-            </span>
+            <div className="flex flex-col">
+              <span className="font-label text-label-sm text-on-warning-container">
+                Current Outstanding Balance
+              </span>
+              {customer.openingBalancePaise !== undefined && (
+                <span className="font-body text-label-sm text-on-warning-container/80 tabular-nums">
+                  Opening balance: {formatPaiseToINR(customer.openingBalancePaise)}
+                </span>
+              )}
+            </div>
             <span className="font-headline text-headline-sm text-on-warning-container tabular-nums">
               {formatPaiseToINR(customer.outstandingBalancePaise)}
             </span>

@@ -2,6 +2,14 @@ export { AuditLog, type IAuditLog } from './AuditLog';
 export { Business, type IBusiness, type IBusinessSettings } from './Business';
 export { COUNTER_KEYS, Counter, type CounterKey, type ICounter } from './Counter';
 export {
+  CUSTOMER_STATUSES,
+  CUSTOMER_TYPES,
+  Customer,
+  type CustomerStatus,
+  type CustomerType,
+  type ICustomer,
+} from './Customer';
+export {
   IDEMPOTENCY_STATUSES,
   IdempotencyKey,
   type IIdempotencyKey,

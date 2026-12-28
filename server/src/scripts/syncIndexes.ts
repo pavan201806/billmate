@@ -11,6 +11,7 @@ import {
   AuditLog,
   Business,
   Counter,
+  Customer,
   IdempotencyKey,
   PasswordResetToken,
   Product,
@@ -32,6 +33,7 @@ const REGISTERED_MODELS: mongoose.Model<unknown>[] = [
   IdempotencyKey as unknown as mongoose.Model<unknown>,
   ProductCategory as unknown as mongoose.Model<unknown>,
   Product as unknown as mongoose.Model<unknown>,
+  Customer as unknown as mongoose.Model<unknown>,
   StockMovement as unknown as mongoose.Model<unknown>,
 ];
 

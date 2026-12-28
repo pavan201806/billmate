@@ -1,21 +1,30 @@
 import { useEffect } from 'react';
+import { AlertBanner } from '../../../components/ui/AlertBanner';
 import type { Customer } from '../types';
 
 interface CustomerStatusModalProps {
   customer: Customer | null;
+  isSubmitting?: boolean;
+  error?: string | null;
   onClose: () => void;
   onConfirm: (customer: Customer) => void;
 }
 
-export function CustomerStatusModal({ customer, onClose, onConfirm }: CustomerStatusModalProps) {
+export function CustomerStatusModal({
+  customer,
+  isSubmitting = false,
+  error = null,
+  onClose,
+  onConfirm,
+}: CustomerStatusModalProps) {
   useEffect(() => {
     if (!customer) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !isSubmitting) onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [customer, onClose]);
+  }, [customer, onClose, isSubmitting]);
 
   if (!customer) return null;
 
@@ -24,7 +33,9 @@ export function CustomerStatusModal({ customer, onClose, onConfirm }: CustomerSt
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-light-on-surface/50"
-      onClick={onClose}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
     >
       <div
         role="dialog"
@@ -60,24 +71,38 @@ export function CustomerStatusModal({ customer, onClose, onConfirm }: CustomerSt
           </div>
         </div>
 
+        {error && (
+          <AlertBanner id="customer-status-error" variant="error">
+            {error}
+          </AlertBanner>
+        )}
+
         <div className="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md"
+            className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md disabled:opacity-60"
           >
             Cancel
           </button>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={() => onConfirm(customer)}
-            className={`px-gutter-md py-2 rounded font-label text-label-md transition-colors duration-state-change ${
+            className={`px-gutter-md py-2 rounded font-label text-label-md transition-colors duration-state-change disabled:opacity-60 ${
               isDeactivating
                 ? 'bg-light-error text-light-on-error hover:bg-light-error/90'
                 : 'bg-light-primary-container text-light-on-primary-container hover:bg-light-primary'
             }`}
           >
-            {isDeactivating ? 'Deactivate Customer' : 'Reactivate Customer'}
+            {isSubmitting
+              ? isDeactivating
+                ? 'Deactivating...'
+                : 'Reactivating...'
+              : isDeactivating
+                ? 'Deactivate Customer'
+                : 'Reactivate Customer'}
           </button>
         </div>
       </div>
