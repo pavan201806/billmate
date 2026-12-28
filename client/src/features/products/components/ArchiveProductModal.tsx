@@ -1,0 +1,86 @@
+import { useEffect } from 'react';
+import type { Product } from '../types';
+
+interface ArchiveProductModalProps {
+  product: Product | null;
+  onClose: () => void;
+  onConfirm: (product: Product) => void;
+}
+
+export function ArchiveProductModal({ product, onClose, onConfirm }: ArchiveProductModalProps) {
+  useEffect(() => {
+    if (!product) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [product, onClose]);
+
+  if (!product) return null;
+
+  const isArchiving = product.status === 'Active';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-light-on-surface/50"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="archive-product-title"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-light-surface border border-light-outline-variant rounded-lg shadow-lg p-gutter-lg flex flex-col gap-gutter-md"
+      >
+        <div className="flex items-start gap-gutter-sm">
+          <span
+            className={`w-10 h-10 rounded-full inline-flex items-center justify-center shrink-0 ${
+              isArchiving
+                ? 'bg-warning-container text-on-warning-container'
+                : 'bg-success-container text-on-success-container'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+              {isArchiving ? 'archive' : 'unarchive'}
+            </span>
+          </span>
+          <div className="flex flex-col gap-1">
+            <h2
+              id="archive-product-title"
+              className="font-headline text-headline-sm text-light-on-surface"
+            >
+              {isArchiving ? `Archive ${product.name}?` : `Restore ${product.name}?`}
+            </h2>
+            <p className="font-body text-body-sm text-light-on-surface-variant">
+              {isArchiving
+                ? 'Deactivating this product preserves its record and existing billing references, while hiding it from normal POS product selection.'
+                : 'Restoring this product makes it active and selectable again on the New Billing (POS) screen.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-gutter-md py-2 rounded border border-light-outline-variant bg-light-surface text-light-on-surface hover:bg-light-surface-container-low font-label text-label-md"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => onConfirm(product)}
+            className={`px-gutter-md py-2 rounded font-label text-label-md transition-colors duration-state-change ${
+              isArchiving
+                ? 'bg-light-error text-light-on-error hover:bg-light-error/90'
+                : 'bg-light-primary-container text-light-on-primary-container hover:bg-light-primary'
+            }`}
+          >
+            {isArchiving ? 'Archive Product' : 'Restore Product'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

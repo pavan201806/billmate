@@ -1,20 +1,12 @@
-export type ProductCategory =
-  'Edible Oils' | 'Rice & Grains' | 'Sugar & Pulses' | 'Dairy & Essentials';
+import type { Product, ProductCategory, StockStatus } from '../products/types';
 
-export interface PosProduct {
-  id: string;
-  name: string;
-  sku: string;
-  category: ProductCategory;
-  /** Selling price stored in integer paise (₹1 = 100 paise) to avoid floating-point drift. */
-  sellingPricePaise: number;
-  /** Tax rate percentage (e.g., 5 for 5% GST). */
-  taxRatePercent: number;
-  availableStock: number;
-  lowStockThreshold: number;
-  unit: string;
-  imageUrl?: string;
-}
+export type { ProductCategory, StockStatus };
+
+/**
+ * Re-exported alias pointing directly to the canonical Product model.
+ * Keeps billing imports clean without duplicating product definitions.
+ */
+export type PosProduct = Product;
 
 export type CustomerType = 'Wholesale' | 'Retail' | 'Walk-in';
 
@@ -52,5 +44,3 @@ export interface BillTotals {
   grandTotalPaise: number;
   lines: Record<string, CartLineCalculation>;
 }
-
-export type StockStatus = 'In Stock' | 'Low Stock' | 'Out of Stock';

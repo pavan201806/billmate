@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { PRODUCT_CATEGORIES } from '../data/mockProducts';
+import { PRODUCT_CATEGORY_FILTERS } from '../../products/data/mockProducts';
 import type { CartItem, PosProduct, ProductCategory } from '../types';
 import { formatPaiseToINR, getStockStatus } from '../utils/billingCalculations';
 
@@ -82,7 +82,7 @@ export function ProductBrowserCard({ products, cartItems, onAddProduct }: Produc
         aria-label="Product categories"
         className="flex flex-wrap items-center gap-gutter-xs"
       >
-        {PRODUCT_CATEGORIES.map((category) => {
+        {PRODUCT_CATEGORY_FILTERS.map((category) => {
           const active = selectedCategory === category;
           return (
             <button

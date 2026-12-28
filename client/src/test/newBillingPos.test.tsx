@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
+import { useProductStore } from '../features/products/store/useProductStore';
 
 const renderPos = () => {
   useAuthStore.setState({
@@ -45,6 +46,7 @@ const renderPos = () => {
 describe('New Billing (POS) Screen', () => {
   beforeEach(() => {
     resetAuthStoreForTests();
+    useProductStore.getState().resetProducts();
   });
 
   it('searches products by name/SKU, filters by category, and disables out-of-stock products', async () => {

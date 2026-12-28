@@ -13,11 +13,14 @@ const prodA: PosProduct = {
   name: 'Item A',
   sku: 'SKU-A',
   category: 'Edible Oils',
+  purchasePricePaise: 8000,
   sellingPricePaise: 10000, // ₹100
   taxRatePercent: 5,
   availableStock: 10,
   lowStockThreshold: 3,
   unit: 'Tin',
+  status: 'Active',
+  createdAt: '2026-12-01',
 };
 
 const prodB: PosProduct = {
@@ -25,11 +28,14 @@ const prodB: PosProduct = {
   name: 'Item B',
   sku: 'SKU-B',
   category: 'Dairy & Essentials',
+  purchasePricePaise: 8500,
   sellingPricePaise: 10010, // ₹100.10
   taxRatePercent: 12,
   availableStock: 5,
   lowStockThreshold: 5,
   unit: 'Jar',
+  status: 'Active',
+  createdAt: '2026-12-01',
 };
 
 describe('billingCalculations (integer paise)', () => {

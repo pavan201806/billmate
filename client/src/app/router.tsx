@@ -13,6 +13,7 @@ import { ResetPasswordPage } from '../features/auth/pages/ResetPasswordPage';
 import { SessionExpiredPage } from '../features/auth/pages/SessionExpiredPage';
 import { NewBillingPage } from '../features/billing/pages/NewBillingPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
+import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
 
 export function AppRoutes() {
   return (
@@ -70,12 +71,7 @@ export function AppRoutes() {
                   'billing:create',
                 ]}
               >
-                <ModulePlaceholderPage
-                  title="Products & Inventory"
-                  icon="inventory_2"
-                  description="Dual-unit product catalog, stock movements, and physical audit reconciliation."
-                  phaseLabel="Phase 2"
-                />
+                <ProductsInventoryPage />
               </PermissionRoute>
             }
           />

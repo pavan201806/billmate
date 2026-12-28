@@ -5,8 +5,8 @@ import { BillingCartPanel } from '../components/BillingCartPanel';
 import { CheckoutPreviewModal } from '../components/CheckoutPreviewModal';
 import { CustomerSelectorCard } from '../components/CustomerSelectorCard';
 import { ProductBrowserCard } from '../components/ProductBrowserCard';
+import { useProductStore } from '../../products/store/useProductStore';
 import { MOCK_POS_CUSTOMERS, WALK_IN_CUSTOMER } from '../data/mockCustomers';
-import { MOCK_POS_PRODUCTS } from '../data/mockProducts';
 import type { CartItem, PaymentMethod, PosCustomer, PosProduct } from '../types';
 import {
   calculateBillTotals,
@@ -16,6 +16,12 @@ import {
 } from '../utils/billingCalculations';
 
 export function NewBillingPage() {
+  const allProducts = useProductStore((s) => s.products);
+  const activeProducts = useMemo(
+    () => allProducts.filter((product) => product.status === 'Active'),
+    [allProducts],
+  );
+
   const [selectedCustomer, setSelectedCustomer] = useState<PosCustomer>(WALK_IN_CUSTOMER);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [discountInput, setDiscountInput] = useState('');
@@ -143,7 +149,7 @@ export function NewBillingPage() {
             onSelectCustomer={setSelectedCustomer}
           />
           <ProductBrowserCard
-            products={MOCK_POS_PRODUCTS}
+            products={activeProducts}
             cartItems={cartItems}
             onAddProduct={handleAddProduct}
           />
