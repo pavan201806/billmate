@@ -14,8 +14,13 @@ export const getDatabaseStatus = (): DatabaseStatus => {
   return READY_STATE_MAP[mongoose.connection.readyState] ?? 'disconnected';
 };
 
+export interface ConnectDatabaseOptions {
+  autoIndex?: boolean;
+}
+
 export const connectDatabase = async (
   uri: string | undefined = env.MONGODB_URI,
+  options: ConnectDatabaseOptions = {},
 ): Promise<boolean> => {
   if (!uri) {
     console.warn('MONGODB_URI is not configured. Skipping database connection.');
@@ -30,7 +35,7 @@ export const connectDatabase = async (
 
   await mongoose.connect(uri, {
     serverSelectionTimeoutMS: 10000,
-    autoIndex: env.NODE_ENV !== 'production',
+    autoIndex: options.autoIndex ?? env.NODE_ENV !== 'production',
   });
 
   const { host, name } = mongoose.connection;

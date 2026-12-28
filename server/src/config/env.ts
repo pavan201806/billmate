@@ -13,6 +13,50 @@ const mongoUriSchema = z
 
 const booleanEnvSchema = z.enum(['true', 'false']).transform((val) => val === 'true');
 
+const SAFE_TRUST_PROXY_KEYWORDS = new Set(['loopback', 'linklocal', 'uniquelocal']);
+
+const isValidTrustProxyValue = (val: string): boolean => {
+  if (val === 'false') return true;
+  if (val === 'true') return false;
+  if (/^\d+$/.test(val)) {
+    const hops = Number(val);
+    return Number.isInteger(hops) && hops >= 0 && hops <= 5;
+  }
+  const parts = val
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean);
+  return parts.length > 0 && parts.every((p) => SAFE_TRUST_PROXY_KEYWORDS.has(p));
+};
+
+const trustProxySchema = z
+  .string()
+  .trim()
+  .default('false')
+  .refine(
+    isValidTrustProxyValue,
+    'TRUST_PROXY must be false, an explicit hop count (0-5), or comma-separated loopback/linklocal/uniquelocal. "true" is forbidden to prevent X-Forwarded-For IP spoofing.',
+  );
+
+export const parseTrustProxySetting = (raw: string): false | number | string => {
+  const normalized = raw.trim();
+  if (!isValidTrustProxyValue(normalized)) {
+    throw new Error(
+      'Invalid TRUST_PROXY setting. Use false, an explicit hop count (0-5), or comma-separated loopback/linklocal/uniquelocal. "true" is forbidden.',
+    );
+  }
+  if (normalized === 'false') return false;
+  if (/^\d+$/.test(normalized)) {
+    const hops = Number(normalized);
+    return hops === 0 ? false : hops;
+  }
+  return normalized
+    .split(',')
+    .map((p) => p.trim().toLowerCase())
+    .filter(Boolean)
+    .join(',');
+};
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -36,6 +80,8 @@ export const envSchema = z
     COOKIE_SECURE: booleanEnvSchema.optional(),
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     COOKIE_DOMAIN: z.string().min(1).optional(),
+    TRUST_PROXY: trustProxySchema,
+    IDEMPOTENCY_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {

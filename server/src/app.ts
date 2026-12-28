@@ -2,19 +2,28 @@ import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
 import helmet from 'helmet';
-import { getAllowedOrigins } from './config/env';
-import { getDatabaseStatus } from './database/mongoose';
+import { env, getAllowedOrigins, parseTrustProxySetting } from './config/env';
+import { getDatabaseStatus, type DatabaseStatus } from './database/mongoose';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { createAuthRouter, type AuthRouterDeps } from './modules/auth';
 
 export interface CreateAppOptions {
   auth?: AuthRouterDeps;
   registerExtraRoutes?: (app: Express) => void;
+  databaseStatusProvider?: () => DatabaseStatus;
+  /**
+   * Optional override validated strictly through parseTrustProxySetting (never accepts `true`).
+   */
+  trustProxy?: string;
 }
 
 export const createApp = (options: CreateAppOptions = {}): Express => {
   const application = express();
   const allowedOriginsProvider = options.auth?.allowedOriginsProvider ?? getAllowedOrigins;
+  const dbStatusProvider = options.databaseStatusProvider ?? getDatabaseStatus;
+
+  // Explicit, validated trust proxy setting (defaults to false — never trusts unbounded proxy hops).
+  application.set('trust proxy', parseTrustProxySetting(options.trustProxy ?? env.TRUST_PROXY));
 
   application.use(helmet());
   application.use(
@@ -37,11 +46,32 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
   application.use(cookieParser());
   application.use(express.json({ limit: '1mb' }));
 
+  // Liveness endpoint (preserved contract — reports process health).
   application.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({
       status: 'ok',
       service: 'billmate-server',
-      database: getDatabaseStatus(),
+      database: dbStatusProvider(),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Readiness endpoint (separate from liveness — returns 503 when MongoDB is unavailable).
+  application.get('/api/ready', (_req: Request, res: Response) => {
+    const database = dbStatusProvider();
+    if (database === 'connected') {
+      res.status(200).json({
+        status: 'ready',
+        service: 'billmate-server',
+        database,
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+    res.status(503).json({
+      status: 'not_ready',
+      service: 'billmate-server',
+      database,
       timestamp: new Date().toISOString(),
     });
   });

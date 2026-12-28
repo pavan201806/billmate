@@ -9,7 +9,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
     "test": "node --import tsx --test tests/*.test.ts",
-    "seed": "tsx src/scripts/seed.ts"
+    "seed": "tsx src/scripts/seed.ts",
+    "db:indexes:check": "tsx src/scripts/syncIndexes.ts --check",
+    "db:indexes:sync": "tsx src/scripts/syncIndexes.ts --apply"
   },
   "dependencies": {
     "argon2": "^0.45.3",

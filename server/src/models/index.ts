@@ -1,6 +1,21 @@
 export { AuditLog, type IAuditLog } from './AuditLog';
 export { Business, type IBusiness, type IBusinessSettings } from './Business';
+export { COUNTER_KEYS, Counter, type CounterKey, type ICounter } from './Counter';
+export {
+  IDEMPOTENCY_STATUSES,
+  IdempotencyKey,
+  type IIdempotencyKey,
+  type IdempotencyStatus,
+} from './IdempotencyKey';
 export { PasswordResetToken, type IPasswordResetToken } from './PasswordResetToken';
 export { Role, type IRole } from './Role';
 export { Session, type ISession } from './Session';
 export { StaffUser, type IStaffUser } from './StaffUser';
+export {
+  STOCK_MOVEMENT_SOURCE_TYPES,
+  STOCK_MOVEMENT_TYPES,
+  StockMovement,
+  type IStockMovement,
+  type StockMovementSourceType,
+  type StockMovementType,
+} from './StockMovement';
