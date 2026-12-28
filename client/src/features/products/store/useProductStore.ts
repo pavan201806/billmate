@@ -13,12 +13,31 @@ interface StockBatchItem {
   quantity: number;
 }
 
+interface StockAdjustmentBatchItem {
+  productId: string;
+  delta: number;
+  /** Optional optimistic-lock snapshot check revalidated atomically before any mutation. */
+  expectedSystemQty?: number;
+}
+
+export interface AppliedStockAdjustment {
+  productId: string;
+  beforeStock: number;
+  afterStock: number;
+  delta: number;
+}
+
 interface ProductStoreState {
   products: Product[];
   addProduct: (input: CreateProductInput) => MutationResult;
   updateProduct: (id: string, input: UpdateProductInput) => MutationResult;
   setProductStatus: (id: string, status: ProductStatus) => MutationResult;
   receiveStockBatch: (items: readonly StockBatchItem[]) => { ok: boolean; error?: string };
+  applyStockAdjustments: (items: readonly StockAdjustmentBatchItem[]) => {
+    ok: boolean;
+    error?: string;
+    applied?: AppliedStockAdjustment[];
+  };
   resetProducts: () => void;
 }
 
@@ -140,6 +159,85 @@ export const useProductStore = create<ProductStoreState>((set, get) => ({
     }));
 
     return { ok: true };
+  },
+
+  applyStockAdjustments: (items) => {
+    const deltas = new Map<string, number>();
+    const expectedByProductId = new Map<string, number>();
+    for (const entry of items) {
+      if (!Number.isSafeInteger(entry.delta)) {
+        return { ok: false, error: 'Stock adjustment delta must be a whole integer.' };
+      }
+      if (entry.expectedSystemQty !== undefined) {
+        if (
+          expectedByProductId.has(entry.productId) &&
+          expectedByProductId.get(entry.productId) !== entry.expectedSystemQty
+        ) {
+          return {
+            ok: false,
+            error: `Conflicting expected stock snapshots supplied for product "${entry.productId}".`,
+          };
+        }
+        expectedByProductId.set(entry.productId, entry.expectedSystemQty);
+      }
+      if (entry.delta === 0) continue;
+      deltas.set(entry.productId, (deltas.get(entry.productId) ?? 0) + entry.delta);
+    }
+
+    if (deltas.size === 0) {
+      return { ok: false, error: 'No non-zero stock adjustments provided.' };
+    }
+
+    const currentProducts = get().products;
+    const applied: AppliedStockAdjustment[] = [];
+
+    // Atomic validation pass: validate ALL items (including snapshot expectations) before mutating ANY product.
+    for (const [productId, delta] of deltas.entries()) {
+      const product = currentProducts.find((p) => p.id === productId);
+      if (!product) {
+        return {
+          ok: false,
+          error: `Product "${productId}" was not found in the catalog.`,
+        };
+      }
+      if (product.status !== 'Active') {
+        return {
+          ok: false,
+          error: `Archived product "${product.name}" cannot be adjusted via stock audit.`,
+        };
+      }
+      const expectedQty = expectedByProductId.get(productId);
+      if (expectedQty !== undefined && product.availableStock !== expectedQty) {
+        return {
+          ok: false,
+          error: `Stock for "${product.name}" changed after the audit snapshot was created (snapshot: ${expectedQty}, current: ${product.availableStock}). Refresh and recount before finalizing.`,
+        };
+      }
+      const nextStock = product.availableStock + delta;
+      if (nextStock < 0) {
+        return {
+          ok: false,
+          error: `Adjustment for "${product.name}" would result in negative stock (${nextStock}).`,
+        };
+      }
+      applied.push({
+        productId,
+        beforeStock: product.availableStock,
+        afterStock: nextStock,
+        delta,
+      });
+    }
+
+    const afterMap = new Map(applied.map((a) => [a.productId, a.afterStock]));
+    set((state) => ({
+      products: state.products.map((p) => {
+        const nextStock = afterMap.get(p.id);
+        if (nextStock === undefined) return p;
+        return { ...p, availableStock: nextStock };
+      }),
+    }));
+
+    return { ok: true, applied };
   },
 
   resetProducts: () => {

@@ -51,6 +51,17 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
     requiredAnyPermissions: ['inventory:update_stock', 'inventory:manage_products'],
   },
   {
+    id: 'stock-audit',
+    label: 'Stock Audit',
+    path: '/inventory/stock-audit',
+    icon: 'fact_check',
+    requiredAnyPermissions: [
+      'inventory:update_stock',
+      'inventory:approve_writeoff',
+      'inventory:view_reports',
+    ],
+  },
+  {
     id: 'customers',
     label: 'Customers',
     path: '/customers',
@@ -116,6 +127,7 @@ export const getPageTitleByPath = (pathname: string): string => {
   if (pathname.startsWith('/billing/new')) return 'New Billing';
   if (pathname.startsWith('/billing/history')) return 'Billing History';
   if (pathname.startsWith('/inventory/purchases')) return 'Stock Inward & Purchases';
+  if (pathname.startsWith('/inventory/stock-audit')) return 'Physical Stock Audit';
   if (pathname.startsWith('/inventory')) return 'Products & Inventory';
   if (pathname.startsWith('/customers')) return 'Customers';
   if (pathname.startsWith('/collections')) return 'Payment Collections';

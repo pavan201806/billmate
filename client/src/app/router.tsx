@@ -18,6 +18,7 @@ import { PaymentCollectionsPage } from '../features/payments/pages/PaymentCollec
 import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
 import { StockInwardPage } from '../features/purchases/pages/StockInwardPage';
 import { ReportsAnalyticsPage } from '../features/reports/pages/ReportsAnalyticsPage';
+import { StockAuditPage } from '../features/stock-audit/pages/StockAuditPage';
 import { SettingsPage } from '../features/staff/pages/SettingsPage';
 import { StaffManagementPage } from '../features/staff/pages/StaffManagementPage';
 
@@ -84,6 +85,21 @@ export function AppRoutes() {
                 requiredAnyPermissions={['inventory:update_stock', 'inventory:manage_products']}
               >
                 <StockInwardPage />
+              </PermissionRoute>
+            }
+          />
+
+          <Route
+            path="/inventory/stock-audit"
+            element={
+              <PermissionRoute
+                requiredAnyPermissions={[
+                  'inventory:update_stock',
+                  'inventory:approve_writeoff',
+                  'inventory:view_reports',
+                ]}
+              >
+                <StockAuditPage />
               </PermissionRoute>
             }
           />
