@@ -89,7 +89,7 @@ describe('Authenticated Application Shell & Dashboard', () => {
     expect(screen.getByText('W1')).toBeInTheDocument();
   });
 
-  it('navigates between sidebar module placeholders', async () => {
+  it('navigates between sidebar module pages', async () => {
     const user = userEvent.setup();
     seedAuth('OWNER', 'Owner / Administrator', ['app:full_access']);
     renderAt('/dashboard');
@@ -97,8 +97,10 @@ describe('Authenticated Application Shell & Dashboard', () => {
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
     await user.click(within(sidebar).getByRole('link', { name: /staff management/i }));
 
-    expect(screen.getByRole('heading', { name: /staff management/i })).toBeInTheDocument();
-    expect(screen.getByText(/module not implemented yet/i)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /staff management & roles/i })).toBeInTheDocument();
+
+    await user.click(within(sidebar).getByRole('link', { name: /^settings$/i }));
+    expect(screen.getByRole('heading', { name: /^settings$/i })).toBeInTheDocument();
   });
 
   it('filters sidebar links by role permissions and guards direct route access', () => {

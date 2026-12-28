@@ -1,6 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '../components/layout/AppShell';
-import { ModulePlaceholderPage } from '../components/layout/ModulePlaceholderPage';
 import {
   PermissionRoute,
   ProtectedRoute,
@@ -18,6 +17,8 @@ import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
 import { PaymentCollectionsPage } from '../features/payments/pages/PaymentCollectionsPage';
 import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
 import { ReportsAnalyticsPage } from '../features/reports/pages/ReportsAnalyticsPage';
+import { SettingsPage } from '../features/staff/pages/SettingsPage';
+import { StaffManagementPage } from '../features/staff/pages/StaffManagementPage';
 
 export function AppRoutes() {
   return (
@@ -114,12 +115,7 @@ export function AppRoutes() {
             path="/staff"
             element={
               <PermissionRoute requiredPermission="admin:staff_settings">
-                <ModulePlaceholderPage
-                  title="Staff Management"
-                  icon="badge"
-                  description="Manage operator accounts, roles, and individual permission overrides."
-                  phaseLabel="Phase 6"
-                />
+                <StaffManagementPage />
               </PermissionRoute>
             }
           />
@@ -128,12 +124,7 @@ export function AppRoutes() {
             path="/settings"
             element={
               <PermissionRoute requiredPermission="admin:staff_settings">
-                <ModulePlaceholderPage
-                  title="Settings"
-                  icon="settings"
-                  description="Business profile, thermal printer, notifications, application defaults, and audit logs."
-                  phaseLabel="Phase 6"
-                />
+                <SettingsPage />
               </PermissionRoute>
             }
           />
