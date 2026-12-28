@@ -16,6 +16,7 @@ import { CustomersPage } from '../features/customers/pages/CustomersPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
 import { PaymentCollectionsPage } from '../features/payments/pages/PaymentCollectionsPage';
 import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
+import { StockInwardPage } from '../features/purchases/pages/StockInwardPage';
 import { ReportsAnalyticsPage } from '../features/reports/pages/ReportsAnalyticsPage';
 import { SettingsPage } from '../features/staff/pages/SettingsPage';
 import { StaffManagementPage } from '../features/staff/pages/StaffManagementPage';
@@ -72,6 +73,17 @@ export function AppRoutes() {
                 ]}
               >
                 <ProductsInventoryPage />
+              </PermissionRoute>
+            }
+          />
+
+          <Route
+            path="/inventory/purchases"
+            element={
+              <PermissionRoute
+                requiredAnyPermissions={['inventory:update_stock', 'inventory:manage_products']}
+              >
+                <StockInwardPage />
               </PermissionRoute>
             }
           />

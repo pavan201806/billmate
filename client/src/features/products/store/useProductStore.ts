@@ -8,11 +8,17 @@ interface MutationResult {
   product?: Product;
 }
 
+interface StockBatchItem {
+  productId: string;
+  quantity: number;
+}
+
 interface ProductStoreState {
   products: Product[];
   addProduct: (input: CreateProductInput) => MutationResult;
   updateProduct: (id: string, input: UpdateProductInput) => MutationResult;
   setProductStatus: (id: string, status: ProductStatus) => MutationResult;
+  receiveStockBatch: (items: readonly StockBatchItem[]) => { ok: boolean; error?: string };
   resetProducts: () => void;
 }
 
@@ -105,6 +111,35 @@ export const useProductStore = create<ProductStoreState>((set, get) => ({
       products: state.products.map((p) => (p.id === id ? updated : p)),
     }));
     return { ok: true, product: updated };
+  },
+
+  receiveStockBatch: (items) => {
+    if (items.length === 0) {
+      return { ok: false, error: 'No stock quantities provided.' };
+    }
+
+    const deltas = new Map<string, number>();
+    const currentProducts = get().products;
+    for (const entry of items) {
+      const qty = Math.floor(entry.quantity);
+      if (!Number.isSafeInteger(qty) || qty <= 0) {
+        return { ok: false, error: 'Received quantity must be a positive whole number.' };
+      }
+      if (!currentProducts.some((p) => p.id === entry.productId)) {
+        return { ok: false, error: 'One or more referenced products do not exist.' };
+      }
+      deltas.set(entry.productId, (deltas.get(entry.productId) ?? 0) + qty);
+    }
+
+    set((state) => ({
+      products: state.products.map((p) => {
+        const addQty = deltas.get(p.id);
+        if (!addQty) return p;
+        return { ...p, availableStock: p.availableStock + addQty };
+      }),
+    }));
+
+    return { ok: true };
   },
 
   resetProducts: () => {

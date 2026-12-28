@@ -44,6 +44,13 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
     ],
   },
   {
+    id: 'stock-inward',
+    label: 'Stock Inward',
+    path: '/inventory/purchases',
+    icon: 'local_shipping',
+    requiredAnyPermissions: ['inventory:update_stock', 'inventory:manage_products'],
+  },
+  {
     id: 'customers',
     label: 'Customers',
     path: '/customers',
@@ -108,6 +115,7 @@ export const getPageTitleByPath = (pathname: string): string => {
   }
   if (pathname.startsWith('/billing/new')) return 'New Billing';
   if (pathname.startsWith('/billing/history')) return 'Billing History';
+  if (pathname.startsWith('/inventory/purchases')) return 'Stock Inward & Purchases';
   if (pathname.startsWith('/inventory')) return 'Products & Inventory';
   if (pathname.startsWith('/customers')) return 'Customers';
   if (pathname.startsWith('/collections')) return 'Payment Collections';
