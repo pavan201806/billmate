@@ -8,7 +8,11 @@ import { toLocalDateKey } from '../../billing-history/utils/billingHistoryUtils'
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
 import { PaymentDetailModal } from '../components/PaymentDetailModal';
 import { RecordPaymentModal } from '../components/RecordPaymentModal';
-import { computeCollectionsSummary, useInvoicePaymentStore } from '../store/useInvoicePaymentStore';
+import {
+  applyEffectiveAccounting,
+  computeCollectionsSummary,
+  useInvoicePaymentStore,
+} from '../store/useInvoicePaymentStore';
 import type { PaymentRecord, RecordPaymentInput } from '../types';
 
 const STATUS_BADGE: Record<Exclude<PaymentStatus, 'Paid'>, string> = {
@@ -17,7 +21,12 @@ const STATUS_BADGE: Record<Exclude<PaymentStatus, 'Paid'>, string> = {
 };
 
 export function PaymentCollectionsPage() {
-  const invoices = useInvoicePaymentStore((s) => s.invoices);
+  const rawInvoices = useInvoicePaymentStore((s) => s.invoices);
+  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
+  const invoices = useMemo(
+    () => rawInvoices.map((inv) => applyEffectiveAccounting(inv, creditAdjustments)),
+    [rawInvoices, creditAdjustments],
+  );
   const payments = useInvoicePaymentStore((s) => s.payments);
   const recordPayment = useInvoicePaymentStore((s) => s.recordPayment);
   const user = useAuthStore((s) => s.user);
@@ -36,8 +45,8 @@ export function PaymentCollectionsPage() {
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
   const summary = useMemo(
-    () => computeCollectionsSummary(invoices, payments),
-    [invoices, payments],
+    () => computeCollectionsSummary(rawInvoices, payments, creditAdjustments),
+    [rawInvoices, payments, creditAdjustments],
   );
 
   const outstandingInvoices = useMemo(() => {

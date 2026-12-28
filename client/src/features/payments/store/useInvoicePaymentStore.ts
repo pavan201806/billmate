@@ -2,7 +2,13 @@ import { create } from 'zustand';
 import { MOCK_BILLING_HISTORY } from '../../billing-history/data/mockInvoices';
 import type { BillingHistoryInvoice, PaymentStatus } from '../../billing-history/types';
 import { INITIAL_PAYMENTS } from '../data/mockPayments';
-import type { PaymentCollectionsSummary, PaymentRecord, RecordPaymentInput } from '../types';
+import type {
+  EffectiveInvoiceAccounting,
+  InvoiceCreditAdjustment,
+  PaymentCollectionsSummary,
+  PaymentRecord,
+  RecordPaymentInput,
+} from '../types';
 
 interface RecordPaymentResult {
   ok: boolean;
@@ -14,7 +20,12 @@ interface RecordPaymentResult {
 interface InvoicePaymentStoreState {
   invoices: BillingHistoryInvoice[];
   payments: PaymentRecord[];
+  creditAdjustments: InvoiceCreditAdjustment[];
   recordPayment: (input: RecordPaymentInput) => RecordPaymentResult;
+  applyReturnCreditAdjustment: (entry: Omit<InvoiceCreditAdjustment, 'id' | 'createdAt'>) => {
+    ok: boolean;
+    error?: string;
+  };
   resetStore: () => void;
 }
 
@@ -32,9 +43,78 @@ const derivePaymentStatus = (amountPaidPaise: number, balanceDuePaise: number): 
   return 'Pending';
 };
 
+/**
+ * Sums unique credit-note adjustments (deduplicated by returnId) for an invoice.
+ * Prevents double-counting even if checked multiple times across pages.
+ */
+export const getInvoiceReturnedCreditPaise = (
+  invoiceId: string,
+  creditAdjustments: readonly InvoiceCreditAdjustment[] = [],
+): number => {
+  const seenReturnIds = new Set<string>();
+  let total = 0;
+  for (const adj of creditAdjustments) {
+    if (adj.invoiceId !== invoiceId) continue;
+    if (seenReturnIds.has(adj.returnId)) continue;
+    seenReturnIds.add(adj.returnId);
+    total += adj.amountPaise;
+  }
+  return total;
+};
+
+/**
+ * Derives effective collectible, effective unpaid balance, and payment status
+ * WITHOUT modifying the original invoice snapshot or grandTotalPaise.
+ */
+export const getEffectiveInvoiceAccounting = (
+  invoice: Pick<BillingHistoryInvoice, 'id' | 'grandTotalPaise' | 'amountPaidPaise'>,
+  creditAdjustments: readonly InvoiceCreditAdjustment[] = [],
+): EffectiveInvoiceAccounting => {
+  const returnedCreditPaise = getInvoiceReturnedCreditPaise(invoice.id, creditAdjustments);
+  const effectiveCollectiblePaise = Math.max(0, invoice.grandTotalPaise - returnedCreditPaise);
+  const effectiveBalanceDuePaise = Math.max(0, effectiveCollectiblePaise - invoice.amountPaidPaise);
+  const effectivePaymentStatus = derivePaymentStatus(
+    invoice.amountPaidPaise,
+    effectiveBalanceDuePaise,
+  );
+
+  return {
+    returnedCreditPaise,
+    effectiveCollectiblePaise,
+    effectiveBalanceDuePaise,
+    effectivePaymentStatus,
+  };
+};
+
+export const applyEffectiveAccounting = (
+  invoice: BillingHistoryInvoice,
+  creditAdjustments: readonly InvoiceCreditAdjustment[] = [],
+): BillingHistoryInvoice => {
+  const eff = getEffectiveInvoiceAccounting(invoice, creditAdjustments);
+  return {
+    ...invoice,
+    balanceDuePaise: eff.effectiveBalanceDuePaise,
+    paymentStatus: eff.effectivePaymentStatus,
+  };
+};
+
+export const getCustomerEffectiveInvoiceDuesPaise = (
+  customerId: string,
+  invoices: readonly BillingHistoryInvoice[],
+  creditAdjustments: readonly InvoiceCreditAdjustment[] = [],
+): number => {
+  let total = 0;
+  for (const inv of invoices) {
+    if (inv.invoiceStatus !== 'Active' || inv.customerId !== customerId) continue;
+    total += getEffectiveInvoiceAccounting(inv, creditAdjustments).effectiveBalanceDuePaise;
+  }
+  return total;
+};
+
 export const computeCollectionsSummary = (
   invoices: readonly BillingHistoryInvoice[],
   payments: readonly PaymentRecord[],
+  creditAdjustments: readonly InvoiceCreditAdjustment[] = [],
 ): PaymentCollectionsSummary => {
   let totalOutstandingPaise = 0;
   let pendingCount = 0;
@@ -42,10 +122,11 @@ export const computeCollectionsSummary = (
 
   for (const inv of invoices) {
     if (inv.invoiceStatus !== 'Active') continue;
-    if (inv.balanceDuePaise > 0) {
-      totalOutstandingPaise += inv.balanceDuePaise;
-      if (inv.paymentStatus === 'Pending') pendingCount += 1;
-      else if (inv.paymentStatus === 'Partial') partialCount += 1;
+    const eff = getEffectiveInvoiceAccounting(inv, creditAdjustments);
+    if (eff.effectiveBalanceDuePaise > 0) {
+      totalOutstandingPaise += eff.effectiveBalanceDuePaise;
+      if (eff.effectivePaymentStatus === 'Pending') pendingCount += 1;
+      else if (eff.effectivePaymentStatus === 'Partial') partialCount += 1;
     }
   }
 
@@ -63,10 +144,41 @@ export const computeCollectionsSummary = (
 };
 
 let nextReceiptNum = INITIAL_PAYMENTS.length + 1;
+let nextCreditAdjNum = 1;
 
 export const useInvoicePaymentStore = create<InvoicePaymentStoreState>((set, get) => ({
   invoices: cloneInvoices(),
   payments: clonePayments(),
+  creditAdjustments: [],
+
+  applyReturnCreditAdjustment: (entry) => {
+    const invoice = get().invoices.find((inv) => inv.id === entry.invoiceId);
+    if (!invoice) {
+      return { ok: false, error: 'Original invoice not found for credit adjustment.' };
+    }
+    if (invoice.invoiceStatus === 'Cancelled') {
+      return { ok: false, error: 'Cannot apply return credit to a cancelled invoice.' };
+    }
+    if (get().creditAdjustments.some((adj) => adj.returnId === entry.returnId)) {
+      return { ok: false, error: 'Credit adjustment already applied for this return.' };
+    }
+    const amountPaise = Math.round(entry.amountPaise);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+      return { ok: false, error: 'Credit adjustment amount must be positive.' };
+    }
+
+    const record: InvoiceCreditAdjustment = {
+      ...entry,
+      id: `cr-local-${Date.now()}-${nextCreditAdjNum++}`,
+      amountPaise,
+      createdAt: new Date().toISOString(),
+    };
+
+    set((state) => ({
+      creditAdjustments: [record, ...state.creditAdjustments],
+    }));
+    return { ok: true };
+  },
 
   recordPayment: (input) => {
     const invoice = get().invoices.find((inv) => inv.id === input.invoiceId);
@@ -78,8 +190,9 @@ export const useInvoicePaymentStore = create<InvoicePaymentStoreState>((set, get
       return { ok: false, error: 'Payments cannot be recorded against a cancelled invoice.' };
     }
 
-    if (invoice.balanceDuePaise <= 0 || invoice.paymentStatus === 'Paid') {
-      return { ok: false, error: 'This invoice is already fully paid.' };
+    const currentEff = getEffectiveInvoiceAccounting(invoice, get().creditAdjustments);
+    if (currentEff.effectiveBalanceDuePaise <= 0 || currentEff.effectivePaymentStatus === 'Paid') {
+      return { ok: false, error: 'This invoice is already fully settled.' };
     }
 
     const amountPaise = Math.round(input.amountPaise);
@@ -87,15 +200,15 @@ export const useInvoicePaymentStore = create<InvoicePaymentStoreState>((set, get
       return { ok: false, error: 'Payment amount must be greater than ₹0.' };
     }
 
-    if (amountPaise > invoice.balanceDuePaise) {
+    if (amountPaise > currentEff.effectiveBalanceDuePaise) {
       return { ok: false, error: 'Payment amount cannot exceed the outstanding balance.' };
     }
 
     const nextPaidPaise = invoice.amountPaidPaise + amountPaise;
-    const nextBalancePaise = Math.max(0, invoice.grandTotalPaise - nextPaidPaise);
+    const nextBalancePaise = Math.max(0, currentEff.effectiveCollectiblePaise - nextPaidPaise);
     const nextStatus = derivePaymentStatus(nextPaidPaise, nextBalancePaise);
 
-    // Preserve immutable customer & product snapshots; update payment totals only.
+    // Preserve immutable original invoice snapshot (grandTotalPaise, subtotalPaise, taxPaise, items).
     const updatedInvoice: BillingHistoryInvoice = {
       ...invoice,
       amountPaidPaise: nextPaidPaise,
@@ -131,9 +244,11 @@ export const useInvoicePaymentStore = create<InvoicePaymentStoreState>((set, get
 
   resetStore: () => {
     nextReceiptNum = INITIAL_PAYMENTS.length + 1;
+    nextCreditAdjNum = 1;
     set({
       invoices: cloneInvoices(),
       payments: clonePayments(),
+      creditAdjustments: [],
     });
   },
 }));

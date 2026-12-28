@@ -3,7 +3,10 @@ import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import type { PaymentMethod } from '../../billing/types';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
-import { useInvoicePaymentStore } from '../../payments/store/useInvoicePaymentStore';
+import {
+  applyEffectiveAccounting,
+  useInvoicePaymentStore,
+} from '../../payments/store/useInvoicePaymentStore';
 import { InvoiceDetailModal } from '../components/InvoiceDetailModal';
 import type { BillingHistoryInvoice, InvoiceStatus, PaymentStatus } from '../types';
 import {
@@ -25,7 +28,12 @@ const PAYMENT_STATUS_DOT: Record<PaymentStatus, string> = {
 };
 
 export function BillingHistoryPage() {
-  const invoices = useInvoicePaymentStore((s) => s.invoices);
+  const rawInvoices = useInvoicePaymentStore((s) => s.invoices);
+  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
+  const invoices = useMemo(
+    () => rawInvoices.map((inv) => applyEffectiveAccounting(inv, creditAdjustments)),
+    [rawInvoices, creditAdjustments],
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -38,7 +46,10 @@ export function BillingHistoryPage() {
   const [selectedInvoice, setSelectedInvoice] = useState<BillingHistoryInvoice | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const summary = useMemo(() => computeBillingHistorySummary(invoices), [invoices]);
+  const summary = useMemo(
+    () => computeBillingHistorySummary(rawInvoices, creditAdjustments),
+    [rawInvoices, creditAdjustments],
+  );
 
   const filteredInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

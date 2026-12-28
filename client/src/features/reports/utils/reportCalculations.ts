@@ -3,7 +3,8 @@ import type { PaymentMethod } from '../../billing/types';
 import { toLocalDateKey } from '../../billing-history/utils/billingHistoryUtils';
 import type { BillingHistoryInvoice } from '../../billing-history/types';
 import type { Customer } from '../../customers/types';
-import type { PaymentRecord } from '../../payments/types';
+import { getEffectiveInvoiceAccounting } from '../../payments/store/useInvoicePaymentStore';
+import type { InvoiceCreditAdjustment, PaymentRecord } from '../../payments/types';
 import type { Product } from '../../products/types';
 import type {
   CategorySalesItem,
@@ -175,6 +176,7 @@ export const computeReportsSnapshot = (
   products: readonly Product[],
   customers: readonly Customer[],
   dateRange: ResolvedDateRange,
+  creditAdjustments: readonly InvoiceCreditAdjustment[] = [],
 ): ReportsSnapshot => {
   const { from, to } = dateRange;
 
@@ -240,31 +242,32 @@ export const computeReportsSnapshot = (
   const customerSalesAgg = new Map<string, CustomerSalesContribution>();
 
   for (const inv of activeInvoicesInRange) {
-    totalSalesPaise += inv.grandTotalPaise;
-    totalOutstandingPaise += inv.balanceDuePaise;
+    const eff = getEffectiveInvoiceAccounting(inv, creditAdjustments);
+    totalSalesPaise += eff.effectiveCollectiblePaise;
+    totalOutstandingPaise += eff.effectiveBalanceDuePaise;
 
     if (inv.customerType === 'Wholesale') {
-      wholesaleSalesPaise += inv.grandTotalPaise;
+      wholesaleSalesPaise += eff.effectiveCollectiblePaise;
     } else {
-      retailSalesPaise += inv.grandTotalPaise;
+      retailSalesPaise += eff.effectiveCollectiblePaise;
     }
 
-    if (inv.paymentStatus === 'Paid') paidCount += 1;
-    else if (inv.paymentStatus === 'Partial') partialCount += 1;
+    if (eff.effectivePaymentStatus === 'Paid') paidCount += 1;
+    else if (eff.effectivePaymentStatus === 'Partial') partialCount += 1;
     else pendingCount += 1;
 
-    // Customer sales contribution uses historical invoice snapshots
+    // Customer sales contribution uses historical invoice snapshots net of confirmed returns
     const existingCust = customerSalesAgg.get(inv.customerId);
     if (existingCust) {
       existingCust.invoiceCount += 1;
-      existingCust.totalSalesPaise += inv.grandTotalPaise;
+      existingCust.totalSalesPaise += eff.effectiveCollectiblePaise;
     } else {
       customerSalesAgg.set(inv.customerId, {
         customerId: inv.customerId,
         customerCode: inv.customerCode,
         customerName: inv.customerName,
         invoiceCount: 1,
-        totalSalesPaise: inv.grandTotalPaise,
+        totalSalesPaise: eff.effectiveCollectiblePaise,
       });
     }
 
@@ -420,15 +423,16 @@ export const computeReportsSnapshot = (
     }
   }
 
-  // Group pending dues for active invoices in the selected date range by snapshot customer
+  // Group pending dues for active invoices in the selected date range by snapshot customer (net of return credits)
   const outstandingAgg = new Map<string, CustomerOutstandingRow>();
   for (const inv of activeInvoicesInRange) {
-    if (inv.balanceDuePaise <= 0) continue;
+    const eff = getEffectiveInvoiceAccounting(inv, creditAdjustments);
+    if (eff.effectiveBalanceDuePaise <= 0) continue;
     const invDateKey = toLocalDateKey(inv.invoiceDate);
     const existing = outstandingAgg.get(inv.customerId);
     if (existing) {
       existing.pendingInvoiceCount += 1;
-      existing.totalOutstandingPaise += inv.balanceDuePaise;
+      existing.totalOutstandingPaise += eff.effectiveBalanceDuePaise;
       if (invDateKey < existing.oldestPendingDate) {
         existing.oldestPendingDate = invDateKey;
         existing.oldestPendingInvoiceNumber = inv.invoiceNumber;
@@ -439,7 +443,7 @@ export const computeReportsSnapshot = (
         customerCode: inv.customerCode,
         customerName: inv.customerName,
         pendingInvoiceCount: 1,
-        totalOutstandingPaise: inv.balanceDuePaise,
+        totalOutstandingPaise: eff.effectiveBalanceDuePaise,
         oldestPendingInvoiceNumber: inv.invoiceNumber,
         oldestPendingDate: invDateKey,
         lastPaymentDate: lastPaymentByCustomer.get(inv.customerId) ?? null,

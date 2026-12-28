@@ -37,3 +37,26 @@ export interface PaymentCollectionsSummary {
   pendingCount: number;
   partialCount: number;
 }
+
+/**
+ * Immutable credit-note adjustment created when a sales return is confirmed.
+ * Reduces effective collectible/outstanding balance WITHOUT overwriting original invoice snapshots.
+ */
+export interface InvoiceCreditAdjustment {
+  id: string;
+  returnId: string;
+  returnNumber: string;
+  invoiceId: string;
+  amountPaise: number; // Confirmed return value (integer paise)
+  outstandingReductionPaise: number; // Portion applied to unpaid invoice balance
+  refundableExcessPaise: number; // Portion attributable to already-paid goods
+  date: string; // YYYY-MM-DD
+  createdAt: string; // ISO timestamp
+}
+
+export interface EffectiveInvoiceAccounting {
+  returnedCreditPaise: number;
+  effectiveCollectiblePaise: number;
+  effectiveBalanceDuePaise: number;
+  effectivePaymentStatus: 'Paid' | 'Partial' | 'Pending';
+}

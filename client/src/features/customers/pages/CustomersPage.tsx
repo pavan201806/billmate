@@ -4,6 +4,10 @@ import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
+import {
+  getCustomerEffectiveInvoiceDuesPaise,
+  useInvoicePaymentStore,
+} from '../../payments/store/useInvoicePaymentStore';
 import { CustomerDetailModal } from '../components/CustomerDetailModal';
 import { CustomerFormModal } from '../components/CustomerFormModal';
 import { CustomerStatusModal } from '../components/CustomerStatusModal';
@@ -12,6 +16,8 @@ import type { CreateCustomerInput, Customer, CustomerType, UpdateCustomerInput }
 
 export function CustomersPage() {
   const customers = useCustomerStore((s) => s.customers);
+  const invoices = useInvoicePaymentStore((s) => s.invoices);
+  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
   const addCustomer = useCustomerStore((s) => s.addCustomer);
   const updateCustomer = useCustomerStore((s) => s.updateCustomer);
   const setCustomerStatus = useCustomerStore((s) => s.setCustomerStatus);
@@ -41,6 +47,7 @@ export function CustomersPage() {
     let retail = 0;
     let withDues = 0;
     let totalOutstandingPaise = 0;
+    let totalInvoiceDuesNetPaise = 0;
 
     for (const c of active) {
       if (c.customerType === 'Wholesale') wholesale += 1;
@@ -49,6 +56,11 @@ export function CustomersPage() {
         withDues += 1;
         totalOutstandingPaise += c.outstandingBalancePaise;
       }
+      totalInvoiceDuesNetPaise += getCustomerEffectiveInvoiceDuesPaise(
+        c.id,
+        invoices,
+        creditAdjustments,
+      );
     }
 
     return {
@@ -58,8 +70,9 @@ export function CustomersPage() {
       retail,
       withDues,
       totalOutstandingPaise,
+      totalInvoiceDuesNetPaise,
     };
-  }, [customers]);
+  }, [customers, invoices, creditAdjustments]);
 
   const filteredCustomers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -271,6 +284,12 @@ export function CustomersPage() {
           </div>
           <span className="font-body text-body-sm text-light-on-surface-variant">
             Accounts with pending balance
+            {creditAdjustments.length > 0 && (
+              <span className="block text-on-info-container tabular-nums">
+                Live invoice dues (net of returns):{' '}
+                {formatPaiseToINR(summary.totalInvoiceDuesNetPaise)}
+              </span>
+            )}
           </span>
         </article>
       </section>

@@ -26,6 +26,7 @@ export function ReportsAnalyticsPage() {
 
   const invoices = useInvoicePaymentStore((s) => s.invoices);
   const payments = useInvoicePaymentStore((s) => s.payments);
+  const creditAdjustments = useInvoicePaymentStore((s) => s.creditAdjustments);
   const products = useProductStore((s) => s.products);
   const customers = useCustomerStore((s) => s.customers);
 
@@ -47,8 +48,16 @@ export function ReportsAnalyticsPage() {
   );
 
   const snapshot = useMemo(
-    () => computeReportsSnapshot(invoices, payments, products, customers, resolvedRange),
-    [invoices, payments, products, customers, resolvedRange],
+    () =>
+      computeReportsSnapshot(
+        invoices,
+        payments,
+        products,
+        customers,
+        resolvedRange,
+        creditAdjustments,
+      ),
+    [invoices, payments, products, customers, resolvedRange, creditAdjustments],
   );
 
   const activeTabRowCount = useMemo(() => {

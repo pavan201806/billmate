@@ -1,3 +1,5 @@
+import { getEffectiveInvoiceAccounting } from '../../payments/store/useInvoicePaymentStore';
+import type { InvoiceCreditAdjustment } from '../../payments/types';
 import type { BillingHistoryInvoice, BillingHistorySummary } from '../types';
 
 export const formatInvoiceDateTime = (isoDate: string): string => {
@@ -24,9 +26,11 @@ export const toLocalDateKey = (isoDate: string): string => {
 
 /**
  * Computes summary KPIs across active (non-cancelled) invoices using integer paise.
+ * When creditAdjustments are supplied, reflects effective net sales and outstanding balances.
  */
 export const computeBillingHistorySummary = (
   invoices: readonly BillingHistoryInvoice[],
+  creditAdjustments: readonly InvoiceCreditAdjustment[] = [],
 ): BillingHistorySummary => {
   const activeInvoices = invoices.filter((inv) => inv.invoiceStatus === 'Active');
   const totalCount = activeInvoices.length;
@@ -37,15 +41,16 @@ export const computeBillingHistorySummary = (
   let pendingBalancePaise = 0;
 
   for (const inv of activeInvoices) {
-    totalSalesPaise += inv.grandTotalPaise;
-    if (inv.paymentStatus === 'Paid') {
+    const eff = getEffectiveInvoiceAccounting(inv, creditAdjustments);
+    totalSalesPaise += eff.effectiveCollectiblePaise;
+    if (eff.effectivePaymentStatus === 'Paid') {
       paidCount += 1;
-    } else if (inv.paymentStatus === 'Partial') {
+    } else if (eff.effectivePaymentStatus === 'Partial') {
       partialCount += 1;
-      pendingBalancePaise += inv.balanceDuePaise;
+      pendingBalancePaise += eff.effectiveBalanceDuePaise;
     } else {
       pendingCount += 1;
-      pendingBalancePaise += inv.balanceDuePaise;
+      pendingBalancePaise += eff.effectiveBalanceDuePaise;
     }
   }
 
