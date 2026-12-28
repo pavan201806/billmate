@@ -5,9 +5,11 @@ import { BillingCartPanel } from '../components/BillingCartPanel';
 import { CheckoutPreviewModal } from '../components/CheckoutPreviewModal';
 import { CustomerSelectorCard } from '../components/CustomerSelectorCard';
 import { ProductBrowserCard } from '../components/ProductBrowserCard';
+import { WALK_IN_CUSTOMER } from '../../customers/data/mockCustomers';
+import { useCustomerStore } from '../../customers/store/useCustomerStore';
+import { toPosCustomer } from '../../customers/types';
 import { useProductStore } from '../../products/store/useProductStore';
-import { MOCK_POS_CUSTOMERS, WALK_IN_CUSTOMER } from '../data/mockCustomers';
-import type { CartItem, PaymentMethod, PosCustomer, PosProduct } from '../types';
+import type { CartItem, PaymentMethod, PosProduct } from '../types';
 import {
   calculateBillTotals,
   formatPaiseToINR,
@@ -17,12 +19,31 @@ import {
 
 export function NewBillingPage() {
   const allProducts = useProductStore((s) => s.products);
+  const allCustomers = useCustomerStore((s) => s.customers);
+
   const activeProducts = useMemo(
     () => allProducts.filter((product) => product.status === 'Active'),
     [allProducts],
   );
 
-  const [selectedCustomer, setSelectedCustomer] = useState<PosCustomer>(WALK_IN_CUSTOMER);
+  const selectableCustomers = useMemo(
+    () => [
+      WALK_IN_CUSTOMER,
+      ...allCustomers.filter((customer) => customer.status === 'Active').map(toPosCustomer),
+    ],
+    [allCustomers],
+  );
+
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string>(WALK_IN_CUSTOMER.id);
+
+  // Fall back safely to Walk-in if the previously selected customer is deactivated.
+  const selectedCustomer = useMemo(
+    () =>
+      selectableCustomers.find((customer) => customer.id === selectedCustomerId) ??
+      WALK_IN_CUSTOMER,
+    [selectableCustomers, selectedCustomerId],
+  );
+
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [discountInput, setDiscountInput] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>('Cash');
@@ -143,10 +164,10 @@ export function NewBillingPage() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter-md lg:gap-gutter-lg pb-20 xl:pb-0 items-start">
         <div className="xl:col-span-7 flex flex-col gap-gutter-md lg:gap-gutter-lg min-w-0">
           <CustomerSelectorCard
-            customers={MOCK_POS_CUSTOMERS}
+            customers={selectableCustomers}
             walkInCustomer={WALK_IN_CUSTOMER}
             selectedCustomer={selectedCustomer}
-            onSelectCustomer={setSelectedCustomer}
+            onSelectCustomer={(customer) => setSelectedCustomerId(customer.id)}
           />
           <ProductBrowserCard
             products={activeProducts}

@@ -12,6 +12,7 @@ import { LoginPage } from '../features/auth/pages/LoginPage';
 import { ResetPasswordPage } from '../features/auth/pages/ResetPasswordPage';
 import { SessionExpiredPage } from '../features/auth/pages/SessionExpiredPage';
 import { NewBillingPage } from '../features/billing/pages/NewBillingPage';
+import { CustomersPage } from '../features/customers/pages/CustomersPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
 import { ProductsInventoryPage } from '../features/products/pages/ProductsInventoryPage';
 
@@ -86,12 +87,7 @@ export function AppRoutes() {
                   'billing:view_history',
                 ]}
               >
-                <ModulePlaceholderPage
-                  title="Customers"
-                  icon="groups"
-                  description="Wholesale and retail customer directory, credit limits, and account statements."
-                  phaseLabel="Phase 2"
-                />
+                <CustomersPage />
               </PermissionRoute>
             }
           />

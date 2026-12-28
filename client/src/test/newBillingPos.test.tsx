@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
+import { useCustomerStore } from '../features/customers/store/useCustomerStore';
 import { useProductStore } from '../features/products/store/useProductStore';
 
 const renderPos = () => {
@@ -46,6 +47,7 @@ const renderPos = () => {
 describe('New Billing (POS) Screen', () => {
   beforeEach(() => {
     resetAuthStoreForTests();
+    useCustomerStore.getState().resetCustomers();
     useProductStore.getState().resetProducts();
   });
 
