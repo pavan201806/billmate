@@ -11,6 +11,7 @@ import { ForgotPasswordPage } from '../features/auth/pages/ForgotPasswordPage';
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { ResetPasswordPage } from '../features/auth/pages/ResetPasswordPage';
 import { SessionExpiredPage } from '../features/auth/pages/SessionExpiredPage';
+import { NewBillingPage } from '../features/billing/pages/NewBillingPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
 
 export function AppRoutes() {
@@ -39,12 +40,7 @@ export function AppRoutes() {
             path="/billing/new"
             element={
               <PermissionRoute requiredPermission="billing:create">
-                <ModulePlaceholderPage
-                  title="New Billing (POS)"
-                  icon="receipt_long"
-                  description="Unified wholesale and retail point-of-sale billing terminal."
-                  phaseLabel="Phase 3"
-                />
+                <NewBillingPage />
               </PermissionRoute>
             }
           />
