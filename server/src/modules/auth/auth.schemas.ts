@@ -54,6 +54,49 @@ export const resetTokenSchema = z
   .min(32, 'Invalid or incomplete reset token.')
   .max(256, 'Invalid reset token.');
 
+export const loginSchema = z.object({
+  identifier: z.string().trim().min(1, 'Username or email is required.').max(120),
+  password: z.string().min(1, 'Password is required.').max(128),
+  businessCode: businessCodeSchema.optional(),
+  rememberTerminal: z.boolean().optional().default(false),
+  counterLabel: z.string().trim().max(40).optional(),
+});
+
+export const forgotPasswordSchema = z.object({
+  identifier: z.string().trim().min(1, 'Username or email is required.').max(120),
+  businessCode: businessCodeSchema.optional(),
+});
+
+export const resetPasswordSchema = z
+  .object({
+    token: resetTokenSchema,
+    newPassword: passwordSchema,
+    confirmPassword: z.string().min(1, 'Please confirm your new password.'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match.',
+  });
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, 'Current password is required.').max(128),
+    newPassword: passwordSchema,
+    confirmPassword: z.string().min(1, 'Please confirm your new password.'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match.',
+  })
+  .refine((data) => data.newPassword !== data.currentPassword, {
+    path: ['newPassword'],
+    message: 'New password must be different from the current password.',
+  });
+
+export const sessionIdParamSchema = z.object({
+  sessionId: objectIdSchema,
+});
+
 export const seedProvisionSchema = z.object({
   businessName: z.string().trim().min(2, 'Business name is required.').max(120),
   businessCode: businessCodeSchema,
@@ -64,4 +107,8 @@ export const seedProvisionSchema = z.object({
   ownerPassword: passwordSchema,
 });
 
+export type LoginInput = z.infer<typeof loginSchema>;
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type SeedProvisionInput = z.infer<typeof seedProvisionSchema>;

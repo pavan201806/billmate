@@ -18,6 +18,7 @@ export const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().positive().default(5000),
     CLIENT_ORIGIN: z.string().url().default('http://localhost:5173'),
+    ALLOWED_ORIGINS: z.string().min(1).optional(),
     MONGODB_URI: mongoUriSchema.optional(),
     JWT_ACCESS_SECRET: z
       .string()
@@ -31,6 +32,7 @@ export const envSchema = z
     SESSION_ABSOLUTE_MAX_HOURS: z.coerce.number().int().min(1).max(168).default(24),
     RESET_TOKEN_EXPIRY_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
     REFRESH_COOKIE_NAME: z.string().min(1).default('bm_rt'),
+    CSRF_COOKIE_NAME: z.string().min(1).default('bm_csrf'),
     COOKIE_SECURE: booleanEnvSchema.optional(),
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     COOKIE_DOMAIN: z.string().min(1).optional(),
@@ -71,3 +73,11 @@ if (!parsed.success) {
 }
 
 export const env: EnvConfig = parsed.data;
+
+export const getAllowedOrigins = (): string[] => {
+  const raw = env.ALLOWED_ORIGINS ? env.ALLOWED_ORIGINS.split(',') : [env.CLIENT_ORIGIN];
+  const normalized = raw
+    .map((origin) => origin.trim().replace(/\/$/, ''))
+    .filter((origin) => origin.length > 0);
+  return Array.from(new Set(normalized));
+};
