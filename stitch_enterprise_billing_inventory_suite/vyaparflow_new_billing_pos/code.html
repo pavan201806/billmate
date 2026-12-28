@@ -1,0 +1,934 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VyaparFlow — New Billing (POS)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#059669',
+        'on-success': '#1C1C1C',
+        'success-container': '#ECFDF5',
+        'on-success-container': '#065F46',
+        'warning': '#D97706',
+        'on-warning': '#2A2A2A',
+        'warning-container': '#FFFBEB',
+        'on-warning-container': '#92400E',
+        'info': '#2563EB',
+        'on-info': '#FFFFFF',
+        'info-container': '#EFF6FF',
+        'on-info-container': '#1E40AF',
+        'light-primary': '#3525CD',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#4F46E5',
+        'light-on-primary-container': '#FFFFFF',
+        'light-primary-tint': '#EEF2FF',
+        'light-on-primary-tint': '#312E81',
+        'light-secondary': '#475569',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#F1F5F9',
+        'light-on-secondary-container': '#1E293B',
+        'light-tertiary': '#0284C7',
+        'light-on-tertiary': '#131313',
+        'light-tertiary-container': '#E0F2FE',
+        'light-on-tertiary-container': '#075985',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEF2F2',
+        'light-on-error-container': '#991B1B',
+        'light-background': '#F8FAFC',
+        'light-on-background': '#0F172A',
+        'light-surface': '#FFFFFF',
+        'light-surface-dim': '#F1F5F9',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F8FAFC',
+        'light-surface-container': '#F1F5F9',
+        'light-surface-container-high': '#E2E8F0',
+        'light-surface-container-highest': '#CBD5E1',
+        'light-on-surface': '#0F172A',
+        'light-surface-variant': '#F1F5F9',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#E2E8F0',
+        'light-inverse-surface': '#0F172A',
+        'light-inverse-on-surface': '#F8FAFC',
+        'light-inverse-primary': '#A5B4FC',
+        'dark-primary': '#A5B4FC',
+        'dark-on-primary': '#1E1B4B',
+        'dark-primary-container': '#4F46E5',
+        'dark-on-primary-container': '#FFFFFF',
+        'dark-primary-tint': '#312E81',
+        'dark-on-primary-tint': '#E0E7FF',
+        'dark-secondary': '#94A3B8',
+        'dark-on-secondary': '#0F172A',
+        'dark-secondary-container': '#1E293B',
+        'dark-on-secondary-container': '#E2E8F0',
+        'dark-tertiary': '#38BDF8',
+        'dark-on-tertiary': '#082F49',
+        'dark-tertiary-container': '#075985',
+        'dark-on-tertiary-container': '#E0F2FE',
+        'dark-error': '#F87171',
+        'dark-on-error': '#450A0A',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0F172A',
+        'dark-on-background': '#F8FAFC',
+        'dark-surface': '#1E293B',
+        'dark-surface-dim': '#0F172A',
+        'dark-surface-bright': '#334155',
+        'dark-surface-container-lowest': '#0F172A',
+        'dark-surface-container-low': '#1E293B',
+        'dark-surface-container': '#1E293B',
+        'dark-surface-container-high': '#334155',
+        'dark-surface-container-highest': '#475569',
+        'dark-on-surface': '#F8FAFC',
+        'dark-surface-variant': '#334155',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#94A3B8',
+        'dark-outline-variant': '#334155',
+        'dark-inverse-surface': '#F8FAFC',
+        'dark-inverse-on-surface': '#0F172A',
+        'dark-inverse-primary': '#4F46E5',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '20px',
+        'gutter-xl': '24px',
+        'section': '28px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Geist Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-md': ['36px', { lineHeight: '42px', letterSpacing: '-0.75px', fontWeight: '700' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.4px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-sm': ['16px', { lineHeight: '24px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-background text-light-on-surface font-body antialiased">
+
+  <div class="min-h-[1024px] flex bg-light-background text-light-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Mobile Sidebar Backdrop -->
+    <div id="sidebar-backdrop" hidden class="fixed inset-0 z-30 bg-light-inverse-surface/40 lg:hidden" aria-hidden="true"></div>
+
+    <!-- Left Sidebar Navigation (Identical Shell, New Billing Active) -->
+    <aside id="app-sidebar" aria-label="Primary navigation" class="fixed inset-y-0 left-0 z-40 w-64 min-h-[1024px] bg-light-surface border-r border-light-outline-variant flex flex-col justify-between transform -translate-x-full lg:translate-x-0 lg:static transition-transform duration-surface-enter ease-surface-enter shrink-0" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col">
+        <!-- Brand Header inside Sidebar -->
+        <div class="h-16 px-gutter-lg border-b border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+          <a href="../dashboard/VyaparFlowDashboard.html" class="flex items-center gap-gutter-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded">
+            <span class="w-8 h-8 rounded bg-light-primary-container text-light-on-primary-container inline-flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">storefront</span>
+            </span>
+            <div class="flex flex-col">
+              <span class="font-headline text-title-md text-light-on-surface leading-tight" data-design-text-token="title-md">VyaparFlow</span>
+              <span class="font-label text-label-sm text-light-on-surface-variant leading-tight" data-design-text-token="label-sm">Sri Balaji Mart</span>
+            </div>
+          </a>
+          <button id="sidebar-close-btn" type="button" aria-label="Close navigation menu" class="lg:hidden inline-flex items-center justify-center w-8 h-8 rounded text-light-on-surface-variant hover:bg-light-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <!-- Primary Navigation Links -->
+        <nav class="p-gutter-md flex flex-col gap-gutter-xs">
+          <a href="../dashboard/VyaparFlowDashboard.html" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span data-design-text-token="label-lg">Dashboard</span>
+          </a>
+
+          <a href="#new-billing" aria-current="page" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-primary-tint text-light-on-primary-tint font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">receipt_long</span>
+            <span data-design-text-token="label-lg">New Billing</span>
+          </a>
+
+          <a href="#billing-history" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">history</span>
+            <span data-design-text-token="label-lg">Billing History</span>
+          </a>
+
+          <a href="#products-inventory" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">inventory_2</span>
+            <span data-design-text-token="label-lg">Products &amp; Inventory</span>
+          </a>
+
+          <a href="#customers" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">groups</span>
+            <span data-design-text-token="label-lg">Customers</span>
+          </a>
+
+          <a href="#payment-collections" class="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">account_balance_wallet</span>
+              <span data-design-text-token="label-lg">Payment Collections</span>
+            </span>
+            <span class="font-label text-label-sm bg-warning-container text-on-warning-container px-1.5 py-0.5 rounded-full tabular-nums" data-design-text-token="label-sm">12</span>
+          </a>
+
+          <a href="#reports-analytics" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">bar_chart</span>
+            <span data-design-text-token="label-lg">Reports &amp; Analytics</span>
+          </a>
+
+          <a href="#staff-management" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">badge</span>
+            <span data-design-text-token="label-lg">Staff Management</span>
+          </a>
+
+          <a href="#settings" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm rounded text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface font-label text-label-lg transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">settings</span>
+            <span data-design-text-token="label-lg">Settings</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Branch / Counter Status Footer inside Sidebar -->
+      <div class="p-gutter-md border-t border-light-outline-variant">
+        <div class="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
+          <div class="flex flex-col">
+            <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Main Depot • BLR</span>
+            <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Counter 1 Active</span>
+          </div>
+          <span class="w-2 h-2 rounded-full bg-success shrink-0" aria-label="Online"></span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Top Navigation Bar (Identical Shell) -->
+      <header class="sticky top-0 z-20 h-16 bg-light-surface border-b border-light-outline-variant px-gutter-md lg:px-gutter-xl flex items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md flex-1 min-w-0">
+          <button id="sidebar-open-btn" type="button" aria-label="Open navigation menu" class="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+          </button>
+
+          <!-- Global Search -->
+          <div class="w-full max-w-md">
+            <!-- COMPONENT: searchbar-standard -->
+            <form data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="relative flex items-center w-full">
+              <span class="material-symbols-outlined text-[18px] text-light-outline absolute left-3 pointer-events-none" aria-hidden="true">search</span>
+              <input id="global-search-input" type="search" aria-label="Search bills, customers, or products" placeholder="Search bills, customers, SKUs..." class="w-full pl-9 pr-3 py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:bg-light-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none transition-colors duration-state-change">
+            </form>
+          </div>
+        </div>
+
+        <!-- Right Utility Controls -->
+        <div class="flex items-center gap-gutter-md shrink-0">
+          <div class="hidden sm:flex items-center gap-1.5 px-gutter-sm py-1 rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">calendar_today</span>
+            <span class="font-label text-label-md tabular-nums" data-design-text-token="label-md">28 Dec 2026</span>
+          </div>
+
+          <div class="relative">
+            <!-- COMPONENT: button-icon -->
+            <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Notifications (3 unread)" class="inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-on-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">notifications</span>
+            </button>
+            <!-- COMPONENT: badge-numeric -->
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" aria-hidden="true" class="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary-container border border-light-surface">
+              <span class="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">3</span>
+            </span>
+          </div>
+
+          <div class="h-6 w-px bg-light-outline-variant hidden sm:block" aria-hidden="true"></div>
+
+          <!-- Logged-in Staff Profile -->
+          <button type="button" aria-label="Account menu for Rajesh Sharma" class="flex items-center gap-gutter-sm px-gutter-sm py-1 rounded hover:bg-light-surface-container-low transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="w-8 h-8 rounded-full bg-light-primary-tint text-light-on-primary-tint inline-flex items-center justify-center font-label text-label-md shrink-0" data-design-text-token="label-md">RS</span>
+            <div class="hidden md:flex flex-col text-left">
+              <span class="font-label text-label-md text-light-on-surface leading-tight" data-design-text-token="label-md">Rajesh Sharma</span>
+              <span class="font-label text-label-sm text-light-on-surface-variant leading-tight" data-design-text-token="label-sm">Store Owner</span>
+            </div>
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant hidden md:inline-block" aria-hidden="true">expand_more</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main POS Workspace -->
+      <main class="flex-1 p-gutter-md lg:p-gutter-lg flex flex-col gap-gutter-md max-w-[1600px] w-full mx-auto">
+
+        <!-- Compact POS Top Context Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-sm">
+            <h1 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">New Billing (POS)</h1>
+            <span class="font-mono text-mono-sm bg-light-surface border border-light-outline-variant px-gutter-sm py-0.5 rounded text-light-primary" data-design-text-token="mono-sm">INV-2627-1085</span>
+          </div>
+          <div class="flex items-center gap-gutter-sm">
+            <span class="font-label text-label-md text-light-on-surface-variant bg-light-surface border border-light-outline-variant px-gutter-sm py-1 rounded hidden sm:inline-flex items-center gap-1" data-design-text-token="label-md">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">keyboard</span>
+              F2: Product Search • F9: Save &amp; Print
+            </span>
+          </div>
+        </div>
+
+        <!-- Two-Column POS Split -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+          <!-- LEFT SECTION: Customer Selection & Product Selection -->
+          <div class="lg:col-span-7 flex flex-col gap-gutter-md">
+
+            <!-- 2. Customer Selection Panel -->
+            <section aria-label="Customer selection" class="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-md">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Customer Selection</h2>
+                <!-- COMPONENT: button-secondary -->
+                <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-1.5 px-gutter-sm py-1 rounded bg-light-surface border border-light-outline-variant text-light-primary hover:bg-light-surface-container-low transition-colors duration-state-change">
+                  <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Add New Customer</span>
+                </button>
+              </div>
+
+              <!-- Search customer by phone or name -->
+              <div class="flex flex-col sm:flex-row gap-gutter-sm">
+                <div class="relative flex-1">
+                  <span class="material-symbols-outlined text-[18px] text-light-outline absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">call</span>
+                  <input id="customer-search-input" type="text" value="9876543210" aria-label="Search customer by mobile number or name" placeholder="Enter 10-digit mobile number or customer name..." class="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:bg-light-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                </div>
+                <select id="customer-quick-select" aria-label="Quick select customer" class="rounded bg-light-surface-container-low border border-light-outline-variant font-body text-body-sm text-light-on-surface py-2 px-3 focus:bg-light-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                  <option value="ravi" selected>Ravi Stores (Wholesale)</option>
+                  <option value="lakshmi">Sri Lakshmi Supermart (Wholesale)</option>
+                  <option value="walkin">Walk-in Customer (Retail)</option>
+                </select>
+              </div>
+
+              <!-- Auto-displayed Selected Customer Details -->
+              <div id="selected-customer-card" class="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-md">
+                <div class="flex flex-wrap items-center gap-gutter-md">
+                  <div class="flex flex-col">
+                    <div class="flex items-center gap-gutter-sm">
+                      <span id="cust-name" class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Ravi Stores</span>
+                      <span id="cust-type-badge" class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-info-container text-on-info-container font-label text-label-sm" data-design-text-token="label-sm">Wholesale</span>
+                    </div>
+                    <span id="cust-phone" class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">9876543210</span>
+                  </div>
+                </div>
+
+                <!-- Previous Outstanding Balance (Account Info Only) -->
+                <div class="flex items-center gap-gutter-sm px-gutter-sm py-1.5 rounded bg-warning-container border border-light-outline-variant">
+                  <span class="material-symbols-outlined text-[18px] text-on-warning-container" aria-hidden="true">account_balance</span>
+                  <div class="flex flex-col">
+                    <span class="font-label text-label-sm text-on-warning-container" data-design-text-token="label-sm">Previous Outstanding</span>
+                    <span id="cust-prev-outstanding" class="font-title text-title-md text-on-warning-container tabular-nums" data-design-text-token="title-md">₹5,000</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 3. Product Selection & 4. Case/Unit Billing Panel -->
+            <section aria-label="Product selection and quantity entry" class="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-md">
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Product Search &amp; Entry</h2>
+                <span class="font-label text-label-md text-light-primary bg-light-primary-tint px-gutter-sm py-0.5 rounded-full" data-design-text-token="label-md">Wholesale Price Tier Active</span>
+              </div>
+
+              <!-- Prominent Product Search -->
+              <div class="relative">
+                <span class="material-symbols-outlined text-[20px] text-light-primary absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true">barcode_scanner</span>
+                <input id="product-search-input" type="search" aria-label="Search products by name, SKU or barcode" placeholder="Scan barcode or search product by name, SKU (e.g., Gold Drop, Sugar, Rice)..." class="w-full pl-10 pr-4 py-2.5 rounded bg-light-surface border border-light-primary-container font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:ring-2 focus:ring-light-primary-tint focus:outline-none">
+              </div>
+
+              <!-- Category Filter Pills -->
+              <div class="flex flex-wrap items-center gap-gutter-xs" role="tablist" aria-label="Product categories">
+                <button type="button" role="tab" aria-selected="true" class="px-gutter-sm py-1 rounded-full bg-light-primary-tint text-light-on-primary-tint font-label text-label-md" data-design-text-token="label-md">All Products</button>
+                <button type="button" role="tab" aria-selected="false" class="px-gutter-sm py-1 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Edible Oils</button>
+                <button type="button" role="tab" aria-selected="false" class="px-gutter-sm py-1 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Rice &amp; Grains</button>
+                <button type="button" role="tab" aria-selected="false" class="px-gutter-sm py-1 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface font-label text-label-md" data-design-text-token="label-md">Sugar &amp; Pulses</button>
+              </div>
+
+              <!-- 4. Active Case & Individual Unit Billing Calculator -->
+              <div class="p-gutter-md rounded bg-light-primary-tint/40 border border-light-primary-container/40 flex flex-col gap-gutter-sm">
+                <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+                  <div class="flex flex-col">
+                    <div class="flex items-center gap-gutter-sm">
+                      <span id="entry-product-name" class="font-title text-title-md text-light-on-surface" data-design-text-token="title-md">Gold Drop 15 kg</span>
+                      <span id="entry-pack-info" class="font-label text-label-sm bg-light-surface border border-light-outline-variant px-gutter-sm py-0.5 rounded text-light-on-surface-variant" data-design-text-token="label-sm">1 Case = 2 Tins</span>
+                    </div>
+                    <span id="entry-stock-info" class="font-body text-body-sm text-light-on-surface-variant tabular-nums" data-design-text-token="body-sm">Available Stock: 24 Cases (48 Tins) • Remaining after entry: 38 Tins</span>
+                  </div>
+                  <span class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">SKU: OIL-GD15</span>
+                </div>
+
+                <!-- Independent Case & Unit Inputs + Editable Rate -->
+                <div class="grid grid-cols-2 sm:grid-cols-5 gap-gutter-sm items-end pt-1">
+                  <div class="flex flex-col gap-1">
+                    <label for="input-cases" class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Cases</label>
+                    <input id="input-cases" type="number" min="0" value="5" class="w-full px-2.5 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface tabular-nums focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label for="input-units" class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Loose Tins</label>
+                    <input id="input-units" type="number" min="0" value="0" class="w-full px-2.5 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface tabular-nums focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label for="input-case-rate" class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Case Rate (₹)</label>
+                    <input id="input-case-rate" type="number" min="0" value="2400" class="w-full px-2.5 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface tabular-nums focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label for="input-unit-rate" class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Tin Rate (₹)</label>
+                    <input id="input-unit-rate" type="number" min="0" value="1250" class="w-full px-2.5 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface tabular-nums focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                  </div>
+                  <div class="col-span-2 sm:col-span-1 flex flex-col gap-1">
+                    <!-- COMPONENT: button-primary -->
+                    <button id="add-entry-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="w-full inline-flex items-center justify-center gap-1 px-gutter-sm py-1.5 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary transition-colors duration-state-change">
+                      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+                      <span class="font-label text-label-lg" data-design-text-token="label-lg">Add</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Live Calculated Summary Strip -->
+                <div class="flex flex-wrap items-center justify-between gap-gutter-sm pt-1 border-t border-light-outline-variant text-light-on-surface">
+                  <span id="entry-total-units" class="font-label text-label-md text-light-on-surface-variant tabular-nums" data-design-text-token="label-md">Total Units: 10 Tins (5 Cases + 0 Loose)</span>
+                  <span id="entry-item-total" class="font-title text-title-md text-light-primary tabular-nums" data-design-text-token="title-md">Item Total: ₹12,000</span>
+                </div>
+              </div>
+
+              <!-- Quick Product Catalog Table -->
+              <div class="w-full overflow-x-auto border border-light-outline-variant rounded">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-light-outline-variant bg-light-surface-container-low">
+                      <th scope="col" class="py-gutter-sm px-gutter-sm font-label text-label-md text-light-on-surface-variant">
+                        <span data-design-text-token="label-md">Product &amp; Pack</span>
+                      </th>
+                      <th scope="col" class="py-gutter-sm px-gutter-sm font-label text-label-md text-light-on-surface-variant">
+                        <span data-design-text-token="label-md">Stock</span>
+                      </th>
+                      <th scope="col" class="py-gutter-sm px-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">
+                        <span data-design-text-token="label-md">Wholesale</span>
+                      </th>
+                      <th scope="col" class="py-gutter-sm px-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">
+                        <span data-design-text-token="label-md">Retail</span>
+                      </th>
+                      <th scope="col" class="py-gutter-sm px-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">
+                        <span data-design-text-token="label-md">Action</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-light-outline-variant">
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Gold Drop 15 kg</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">1 Case = 2 Tins</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">48 Tins</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right tabular-nums">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">₹2,400 / Case</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">₹1,250 / Tin</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                        <span data-design-text-token="body-sm">₹1,320 / Tin</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right">
+                        <button type="button" data-select-product="gold-drop" class="px-gutter-sm py-1 rounded bg-light-primary-tint text-light-on-primary-tint hover:bg-light-primary-container hover:text-light-on-primary-container font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Select</button>
+                      </td>
+                    </tr>
+
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Fortune Sunflower Oil</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">1 Case = 12 Pouches (1L)</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">35 Cases</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right tabular-nums">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">₹1,560 / Case</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">₹135 / Pouch</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                        <span data-design-text-token="body-sm">₹145 / Pouch</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right">
+                        <button type="button" data-select-product="fortune-oil" class="px-gutter-sm py-1 rounded bg-light-primary-tint text-light-on-primary-tint hover:bg-light-primary-container hover:text-light-on-primary-container font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Select</button>
+                      </td>
+                    </tr>
+
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Rice 25 kg</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">1 Case = 2 Bags (Sona Masoori)</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">36 Bags</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right tabular-nums">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">₹2,750 / Case</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">₹1,400 / Bag</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                        <span data-design-text-token="body-sm">₹1,480 / Bag</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right">
+                        <button type="button" data-select-product="rice-25" class="px-gutter-sm py-1 rounded bg-light-primary-tint text-light-on-primary-tint hover:bg-light-primary-container hover:text-light-on-primary-container font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Select</button>
+                      </td>
+                    </tr>
+
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Sugar 50 kg</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">1 Bag = 50 kg (M-30 Grade)</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">42 Bags</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right tabular-nums">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">₹2,100 / Bag</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Bulk Sack</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                        <span data-design-text-token="body-sm">₹2,180 / Bag</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right">
+                        <button type="button" data-select-product="sugar-50" class="px-gutter-sm py-1 rounded bg-light-primary-tint text-light-on-primary-tint hover:bg-light-primary-container hover:text-light-on-primary-container font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Select</button>
+                      </td>
+                    </tr>
+
+                    <tr class="hover:bg-light-surface-container-low transition-colors duration-state-change">
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Toor Dal 1 kg</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">1 Case = 25 Packs</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm">
+                        <span class="inline-flex items-center px-gutter-sm py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm tabular-nums" data-design-text-token="label-sm">6 Cases</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right tabular-nums">
+                        <div class="flex flex-col">
+                          <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">₹3,625 / Case</span>
+                          <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">₹148 / Pack</span>
+                        </div>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                        <span data-design-text-token="body-sm">₹158 / Pack</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm text-right">
+                        <button type="button" data-select-product="toor-dal" class="px-gutter-sm py-1 rounded bg-light-primary-tint text-light-on-primary-tint hover:bg-light-primary-container hover:text-light-on-primary-container font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Select</button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- RIGHT SECTION: Current Bill Summary, Payment Collection & Billing Actions -->
+          <div class="lg:col-span-5 flex flex-col gap-gutter-md">
+
+            <!-- 5. Current Bill Summary -->
+            <section aria-label="Current bill summary" class="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-hidden flex flex-col">
+              <header class="px-gutter-md py-gutter-sm border-b border-light-outline-variant bg-light-surface-container-low flex items-center justify-between gap-gutter-sm">
+                <div class="flex items-center gap-gutter-sm">
+                  <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Current Bill Summary</h2>
+                  <span class="font-label text-label-sm bg-light-primary-tint text-light-on-primary-tint px-gutter-sm py-0.5 rounded-full tabular-nums" data-design-text-token="label-sm">2 Items</span>
+                </div>
+                <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Ravi Stores</span>
+              </header>
+
+              <!-- Compact Bill Items Table -->
+              <!-- COMPONENT: table-standard -->
+              <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="w-full overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-light-outline-variant bg-light-surface">
+                      <th scope="col" class="py-gutter-sm px-gutter-md font-label text-label-md text-light-on-surface-variant">
+                        <span data-design-text-token="label-md">Product</span>
+                      </th>
+                      <th scope="col" class="py-gutter-sm px-gutter-sm font-label text-label-md text-light-on-surface-variant">
+                        <span data-design-text-token="label-md">Quantity</span>
+                      </th>
+                      <th scope="col" class="py-gutter-sm px-gutter-sm font-label text-label-md text-light-on-surface-variant text-right">
+                        <span data-design-text-token="label-md">Rate</span>
+                      </th>
+                      <th scope="col" class="py-gutter-sm px-gutter-md font-label text-label-md text-light-on-surface-variant text-right">
+                        <span data-design-text-token="label-md">Amount</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody id="bill-items-body" class="divide-y divide-light-outline-variant">
+                    <tr class="hover:bg-light-surface-container-low">
+                      <td class="py-gutter-sm px-gutter-md font-label text-label-lg text-light-on-surface">
+                        <span data-design-text-token="label-lg">Gold Drop 15 kg</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">
+                        <span data-design-text-token="body-sm">5 Cases</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm font-body text-body-sm text-light-on-surface text-right tabular-nums">
+                        <span data-design-text-token="body-sm">₹2,400</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-md font-label text-label-lg text-light-on-surface text-right tabular-nums">
+                        <span data-design-text-token="label-lg">₹12,000</span>
+                      </td>
+                    </tr>
+                    <tr class="hover:bg-light-surface-container-low">
+                      <td class="py-gutter-sm px-gutter-md font-label text-label-lg text-light-on-surface">
+                        <span data-design-text-token="label-lg">Sugar 50 kg</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm font-body text-body-sm text-light-on-surface tabular-nums">
+                        <span data-design-text-token="body-sm">2 Bags</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-sm font-body text-body-sm text-light-on-surface text-right tabular-nums">
+                        <span data-design-text-token="body-sm">₹2,100</span>
+                      </td>
+                      <td class="py-gutter-sm px-gutter-md font-label text-label-lg text-light-on-surface text-right tabular-nums">
+                        <span data-design-text-token="label-lg">₹4,200</span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Subtotal, Discount, Grand Total -->
+              <div class="p-gutter-md border-t border-light-outline-variant bg-light-surface-container-low flex flex-col gap-gutter-sm">
+                <div class="flex items-center justify-between">
+                  <span class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Subtotal</span>
+                  <span id="bill-subtotal" class="font-label text-label-lg text-light-on-surface tabular-nums" data-design-text-token="label-lg">₹16,200</span>
+                </div>
+                <div class="flex items-center justify-between gap-gutter-sm">
+                  <label for="bill-discount-input" class="font-body text-body-sm text-light-on-surface-variant" data-design-text-token="body-sm">Discount (₹)</label>
+                  <input id="bill-discount-input" type="number" min="0" value="0" class="w-28 px-2 py-1 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface text-right tabular-nums focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                </div>
+                <div class="pt-gutter-sm border-t border-light-outline-variant flex items-baseline justify-between">
+                  <span class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Grand Total</span>
+                  <span id="bill-grand-total" class="font-headline text-headline-lg text-light-primary tabular-nums" data-design-text-token="headline-lg">₹16,200</span>
+                </div>
+              </div>
+
+              <!-- Customer Account Info Strip (Separate from Printed Slip) -->
+              <div class="px-gutter-md py-gutter-sm border-t border-light-outline-variant bg-warning-container/60 flex items-center justify-between gap-gutter-sm">
+                <span class="font-label text-label-md text-on-warning-container" data-design-text-token="label-md">Customer Previous Outstanding (Account Info)</span>
+                <span class="font-title text-title-md text-on-warning-container tabular-nums" data-design-text-token="title-md">₹5,000</span>
+              </div>
+            </section>
+
+            <!-- 6. Payment Collection Section -->
+            <section aria-label="Payment collection" class="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between">
+                <h2 class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Payment Collection</h2>
+                <div class="flex items-center gap-1" role="group" aria-label="Payment preset">
+                  <button type="button" data-pay-preset="full" class="px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:bg-light-primary-tint" data-design-text-token="label-sm">Full</button>
+                  <button type="button" data-pay-preset="partial" class="px-2 py-0.5 rounded bg-light-primary-tint border border-light-primary-container font-label text-label-sm text-light-on-primary-tint" data-design-text-token="label-sm">Partial</button>
+                  <button type="button" data-pay-preset="credit" class="px-2 py-0.5 rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:bg-light-primary-tint" data-design-text-token="label-sm">Credit (₹0)</button>
+                </div>
+              </div>
+
+              <!-- Due Breakdown -->
+              <div class="grid grid-cols-3 gap-gutter-sm p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant">
+                <div class="flex flex-col">
+                  <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Current Bill</span>
+                  <span id="pay-current-bill" class="font-title text-title-md text-light-on-surface tabular-nums" data-design-text-token="title-md">₹16,200</span>
+                </div>
+                <div class="flex flex-col">
+                  <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Prev. Balance</span>
+                  <span id="pay-prev-balance" class="font-title text-title-md text-light-on-surface tabular-nums" data-design-text-token="title-md">₹5,000</span>
+                </div>
+                <div class="flex flex-col">
+                  <span class="font-label text-label-sm text-light-on-surface-variant" data-design-text-token="label-sm">Total Due</span>
+                  <span id="pay-total-due" class="font-title text-title-md text-light-primary tabular-nums" data-design-text-token="title-md">₹21,200</span>
+                </div>
+              </div>
+
+              <!-- Amount Received & Payment Method -->
+              <div class="grid grid-cols-1 sm:grid-cols-12 gap-gutter-md">
+                <div class="sm:col-span-5 flex flex-col gap-1">
+                  <label for="amount-received-input" class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Amount Received (₹)</label>
+                  <input id="amount-received-input" type="number" min="0" value="10000" class="w-full px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-headline text-headline-sm text-light-on-surface tabular-nums focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none">
+                </div>
+
+                <div class="sm:col-span-7 flex flex-col gap-1">
+                  <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Payment Method</span>
+                  <div class="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Payment method">
+                    <button type="button" data-pay-method="Cash" aria-checked="true" class="py-2 px-2 rounded bg-light-primary-tint border border-light-primary-container text-light-on-primary-tint font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Cash</button>
+                    <button type="button" data-pay-method="PhonePe" aria-checked="false" class="py-2 px-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">PhonePe</button>
+                    <button type="button" data-pay-method="Other" aria-checked="false" class="py-2 px-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md transition-colors duration-state-change" data-design-text-token="label-md">Other</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Remaining Outstanding Readout -->
+              <div class="p-gutter-sm rounded bg-light-error-container/60 border border-light-outline-variant flex items-center justify-between">
+                <span class="font-label text-label-lg text-light-on-error-container" data-design-text-token="label-lg">Remaining Outstanding</span>
+                <span id="pay-remaining-outstanding" class="font-headline text-headline-md text-light-on-error-container tabular-nums" data-design-text-token="headline-md">₹11,200</span>
+              </div>
+
+              <!-- 7. Billing Actions -->
+              <div class="flex flex-col gap-gutter-sm pt-gutter-xs">
+                <!-- COMPONENT: button-with-icon -->
+                <button id="save-print-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-2.5 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">print</span>
+                  <span class="font-label text-label-lg" data-design-text-token="label-lg">Save &amp; Print Delivery Slip</span>
+                </button>
+
+                <div class="grid grid-cols-2 gap-gutter-sm">
+                  <!-- COMPONENT: button-secondary -->
+                  <button id="save-bill-btn" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">save</span>
+                    <span class="font-label text-label-lg" data-design-text-token="label-lg">Save Bill</span>
+                  </button>
+
+                  <button id="cancel-bill-btn" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-surface border border-light-outline-variant text-light-error hover:bg-light-error-container transition-colors duration-state-change">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                    <span class="font-label text-label-lg" data-design-text-token="label-lg">Cancel Bill</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Thermal Delivery Slip Preview Modal (Strictly NO Previous Outstanding) -->
+  <div id="slip-modal" hidden role="dialog" aria-modal="true" aria-labelledby="slip-modal-title" class="fixed inset-0 z-50 bg-light-inverse-surface/50 flex items-center justify-center p-gutter-md">
+    <div class="bg-light-surface border border-light-outline-variant rounded-md shadow-lg max-w-sm w-full p-gutter-lg flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between border-b border-light-outline-variant pb-gutter-sm">
+        <h2 id="slip-modal-title" class="font-headline text-headline-sm text-light-on-surface" data-design-text-token="headline-sm">Thermal Delivery Slip</h2>
+        <button id="slip-close-btn" type="button" aria-label="Close delivery slip preview" class="w-8 h-8 rounded hover:bg-light-surface-container-low inline-flex items-center justify-center text-light-on-surface-variant">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+
+      <!-- Slip Content (80mm Thermal Format) -->
+      <div class="p-gutter-md rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm text-light-on-surface flex flex-col gap-gutter-sm">
+        <div class="text-center border-b border-light-outline-variant pb-gutter-sm">
+          <div class="font-headline text-title-md text-light-on-surface" data-design-text-token="title-md">SRI BALAJI SUPERMART &amp; WHOLESALE</div>
+          <div class="font-mono text-mono-sm text-light-on-surface-variant" data-design-text-token="mono-sm">Bill: INV-2627-1085 | 28 Dec 2026</div>
+        </div>
+        <div class="flex justify-between border-b border-light-outline-variant pb-gutter-xs">
+          <span data-design-text-token="mono-sm">Customer:</span>
+          <span data-design-text-token="mono-sm">Ravi Stores</span>
+        </div>
+        <div class="flex flex-col gap-1 border-b border-light-outline-variant pb-gutter-sm">
+          <div class="flex justify-between text-light-on-surface-variant">
+            <span data-design-text-token="mono-sm">Item / Qty @ Rate</span>
+            <span data-design-text-token="mono-sm">Total</span>
+          </div>
+          <div class="flex justify-between">
+            <span data-design-text-token="mono-sm">Gold Drop 15 kg (5 Cases @ ₹2,400)</span>
+            <span class="tabular-nums" data-design-text-token="mono-sm">₹12,000</span>
+          </div>
+          <div class="flex justify-between">
+            <span data-design-text-token="mono-sm">Sugar 50 kg (2 Bags @ ₹2,100)</span>
+            <span class="tabular-nums" data-design-text-token="mono-sm">₹4,200</span>
+          </div>
+        </div>
+        <div class="flex justify-between font-headline text-title-md text-light-on-surface">
+          <span data-design-text-token="title-md">GRAND TOTAL</span>
+          <span id="slip-grand-total" class="tabular-nums" data-design-text-token="title-md">₹16,200</span>
+        </div>
+      </div>
+
+      <button id="slip-done-btn" type="button" class="w-full py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-lg" data-design-text-token="label-lg">
+        Print &amp; Close
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Mobile sidebar drawer
+      var sidebar = document.getElementById('app-sidebar');
+      var backdrop = document.getElementById('sidebar-backdrop');
+      var openBtn = document.getElementById('sidebar-open-btn');
+      var closeBtn = document.getElementById('sidebar-close-btn');
+
+      if (openBtn) openBtn.addEventListener('click', function () {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.hidden = false;
+      });
+      function closeSidebar() {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.hidden = true;
+      }
+      if (closeBtn) closeBtn.addEventListener('click', closeSidebar);
+      if (backdrop) backdrop.addEventListener('click', closeSidebar);
+
+      // Case + Unit live calculator
+      var casesInput = document.getElementById('input-cases');
+      var unitsInput = document.getElementById('input-units');
+      var caseRateInput = document.getElementById('input-case-rate');
+      var unitRateInput = document.getElementById('input-unit-rate');
+      var totalUnitsEl = document.getElementById('entry-total-units');
+      var itemTotalEl = document.getElementById('entry-item-total');
+      var stockInfoEl = document.getElementById('entry-stock-info');
+
+      var unitsPerCase = 2;
+      var totalStockUnits = 48;
+
+      function formatINR(num) {
+        return '₹' + Math.max(0, Math.round(num)).toLocaleString('en-IN');
+      }
+
+      function updateEntryCalc() {
+        var c = parseInt(casesInput.value, 10) || 0;
+        var u = parseInt(unitsInput.value, 10) || 0;
+        var cr = parseFloat(caseRateInput.value) || 0;
+        var ur = parseFloat(unitRateInput.value) || 0;
+        var totalUnits = c * unitsPerCase + u;
+        var itemTotal = c * cr + u * ur;
+        var remaining = Math.max(0, totalStockUnits - totalUnits);
+        totalUnitsEl.textContent = 'Total Units: ' + totalUnits + ' Tins (' + c + ' Cases + ' + u + ' Loose)';
+        itemTotalEl.textContent = 'Item Total: ' + formatINR(itemTotal);
+        stockInfoEl.textContent = 'Available Stock: 24 Cases (48 Tins) • Remaining after entry: ' + remaining + ' Tins';
+      }
+
+      [casesInput, unitsInput, caseRateInput, unitRateInput].forEach(function (el) {
+        if (el) el.addEventListener('input', updateEntryCalc);
+      });
+
+      // Payment calculation
+      var prevOutstanding = 5000;
+      var currentBill = 16200;
+      var discountInput = document.getElementById('bill-discount-input');
+      var amountReceivedInput = document.getElementById('amount-received-input');
+      var grandTotalEl = document.getElementById('bill-grand-total');
+      var payCurrentEl = document.getElementById('pay-current-bill');
+      var payTotalDueEl = document.getElementById('pay-total-due');
+      var payRemainingEl = document.getElementById('pay-remaining-outstanding');
+      var slipGrandTotalEl = document.getElementById('slip-grand-total');
+
+      function updatePaymentCalc() {
+        var discount = parseFloat(discountInput.value) || 0;
+        var netBill = Math.max(0, currentBill - discount);
+        var totalDue = netBill + prevOutstanding;
+        var received = parseFloat(amountReceivedInput.value) || 0;
+        var remaining = Math.max(0, totalDue - received);
+        grandTotalEl.textContent = formatINR(netBill);
+        payCurrentEl.textContent = formatINR(netBill);
+        payTotalDueEl.textContent = formatINR(totalDue);
+        payRemainingEl.textContent = formatINR(remaining);
+        if (slipGrandTotalEl) slipGrandTotalEl.textContent = formatINR(netBill);
+      }
+
+      if (discountInput) discountInput.addEventListener('input', updatePaymentCalc);
+      if (amountReceivedInput) amountReceivedInput.addEventListener('input', updatePaymentCalc);
+
+      // Payment presets
+      document.querySelectorAll('[data-pay-preset]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var preset = btn.getAttribute('data-pay-preset');
+          var discount = parseFloat(discountInput.value) || 0;
+          var netBill = Math.max(0, currentBill - discount);
+          if (preset === 'full') amountReceivedInput.value = netBill + prevOutstanding;
+          else if (preset === 'partial') amountReceivedInput.value = 10000;
+          else amountReceivedInput.value = 0;
+          updatePaymentCalc();
+        });
+      });
+
+      // Payment method toggle
+      var payMethodBtns = document.querySelectorAll('[data-pay-method]');
+      payMethodBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          payMethodBtns.forEach(function (b) {
+            b.setAttribute('aria-checked', 'false');
+            b.className = 'py-2 px-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md transition-colors duration-state-change';
+          });
+          btn.setAttribute('aria-checked', 'true');
+          btn.className = 'py-2 px-2 rounded bg-light-primary-tint border border-light-primary-container text-light-on-primary-tint font-label text-label-md transition-colors duration-state-change';
+        });
+      });
+
+      // Delivery Slip Modal
+      var slipModal = document.getElementById('slip-modal');
+      var savePrintBtn = document.getElementById('save-print-btn');
+      var slipCloseBtn = document.getElementById('slip-close-btn');
+      var slipDoneBtn = document.getElementById('slip-done-btn');
+
+      if (savePrintBtn) savePrintBtn.addEventListener('click', function () { slipModal.hidden = false; });
+      if (slipCloseBtn) slipCloseBtn.addEventListener('click', function () { slipModal.hidden = true; });
+      if (slipDoneBtn) slipDoneBtn.addEventListener('click', function () { slipModal.hidden = true; });
+    })();
+  </script>
+
+
+</body></html>

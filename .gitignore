@@ -1,0 +1,57 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Build outputs
+dist/
+build/
+client/dist/
+server/dist/
+*.tsbuildinfo
+
+# Environment variables & secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+*.env.local
+client/.env
+client/.env.*
+!client/.env.example
+server/.env
+server/.env.*
+!server/.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Coverage & testing
+coverage/
+.nyc_output/
+
+# Cache & temp files
+.cache/
+.vite/
+.eslintcache
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*~
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+
+# Note: stitch_enterprise_billing_inventory_suite/ is intentionally tracked in Git.

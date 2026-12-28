@@ -1,0 +1,6 @@
+node_modules
+dist
+build
+coverage
+stitch_enterprise_billing_inventory_suite
+package-lock.json
