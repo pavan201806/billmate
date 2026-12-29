@@ -54,4 +54,7 @@ desktop.ini
 !.vscode/settings.json
 .idea/
 
+# Local client reference recording (too large for GitHub)
+docs/previous_software_recording.mp4
+
 # Note: stitch_enterprise_billing_inventory_suite/ is intentionally tracked in Git.
