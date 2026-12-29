@@ -27,6 +27,12 @@ const PAYMENT_STATUS_DOT: Record<PaymentStatus, string> = {
   Pending: 'bg-light-error',
 };
 
+const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
+  Paid: 'Paid',
+  Partial: 'Partial',
+  Pending: 'Unpaid',
+};
+
 const EMPTY_SUMMARY: BillingHistorySummary = {
   totalCount: 0,
   totalSalesPaise: 0,
@@ -146,7 +152,7 @@ export function BillingHistoryPage() {
       <div className={selectedInvoice ? 'print:hidden' : undefined}>
         <PageContainer>
           <PageHeader
-            title="Billing History"
+            title="Sale Invoices"
             subtitle="Review persisted invoice snapshots, payment status, and print-friendly details"
           />
 
@@ -159,8 +165,8 @@ export function BillingHistoryPage() {
             </span>
             <span className="font-body text-body-sm">
               <strong>Live database ledger:</strong> Invoices listed below are persisted with
-              immutable snapshots. Payment collections and sales returns will synchronize live in
-              upcoming Phase 3 updates.
+              immutable snapshots. Payment-In receipts and Sales Return / Credit Note entries
+              synchronize live.
             </span>
           </div>
 
@@ -183,7 +189,7 @@ export function BillingHistoryPage() {
 
           {/* 5 Summary KPI Cards matching Stitch billing_history layout */}
           <section
-            aria-label="Billing history summary"
+            aria-label="Sale invoices summary"
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-gutter-md"
           >
             <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
@@ -287,7 +293,7 @@ export function BillingHistoryPage() {
             <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-label text-label-md text-light-on-surface-variant">
-                  Pending Invoices
+                  Unpaid Invoices
                 </span>
                 <span className="w-8 h-8 rounded bg-light-error-container text-light-on-error-container inline-flex items-center justify-center shrink-0">
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -392,7 +398,7 @@ export function BillingHistoryPage() {
                   <option value="All">All Payment Status</option>
                   <option value="Paid">Paid</option>
                   <option value="Partial">Partial</option>
-                  <option value="Pending">Pending</option>
+                  <option value="Pending">Unpaid</option>
                 </select>
 
                 <select
@@ -460,7 +466,7 @@ export function BillingHistoryPage() {
                 <span className="font-body text-body-sm text-light-on-surface-variant">
                   {hasActiveFilters
                     ? 'Adjust your search query, date range, or status filters.'
-                    : 'Invoices saved from New Billing (POS) will appear here.'}
+                    : 'Invoices saved from + Add Sale will appear here.'}
                 </span>
               </div>
             ) : (
@@ -569,7 +575,7 @@ export function BillingHistoryPage() {
                                 className={`w-1.5 h-1.5 rounded-full ${PAYMENT_STATUS_DOT[invoice.paymentStatus]}`}
                                 aria-hidden="true"
                               />
-                              {invoice.paymentStatus}
+                              {PAYMENT_STATUS_LABEL[invoice.paymentStatus]}
                             </span>
                           </td>
                           <td className="px-gutter-md py-3 whitespace-nowrap">
@@ -618,7 +624,7 @@ export function BillingHistoryPage() {
                         <span
                           className={`px-2 py-0.5 rounded-full font-label text-label-sm shrink-0 ${PAYMENT_STATUS_BADGE[invoice.paymentStatus]}`}
                         >
-                          {invoice.paymentStatus}
+                          {PAYMENT_STATUS_LABEL[invoice.paymentStatus]}
                         </span>
                       </div>
 

@@ -378,7 +378,7 @@ describe('Stock Inward & Purchase Management UI + POS Sync', () => {
 
     // Navigate to New Billing POS -> Toor Dal is now In Stock (20 Packs) and Addable!
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
-    await user.click(within(sidebar).getByRole('link', { name: /new billing/i }));
+    await user.click(within(sidebar).getByRole('link', { name: /\+ add sale/i }));
     await waitFor(() => {
       expect(screen.getByText(/in stock \(20 packs\)/i)).toBeInTheDocument();
     });
@@ -390,7 +390,7 @@ describe('Stock Inward & Purchase Management UI + POS Sync', () => {
     unmount();
 
     renderAt('/inventory/purchases', ['inventory:manage_products']);
-    expect(screen.getByRole('heading', { name: /stock inward & purchases/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /purchase bills/i })).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /receive stock for po-sample-0002/i }),
     ).not.toBeInTheDocument();

@@ -37,7 +37,7 @@ export const PERMISSION_LABELS: Record<PermissionCode, string> = {
   'billing:cancel_adjust': 'Bill cancellation & adjustments',
   'billing:create': 'Create bills & search customers',
   'payments:record': 'Record payments & print slips',
-  'billing:view_history': 'View billing history',
+  'billing:view_history': 'View sale invoices',
   'pos:edit_wholesale_rate': 'Edit wholesale rate on POS',
   'inventory:manage_products': 'Manage products & SKUs',
   'inventory:update_stock': 'Update stock & record movements',

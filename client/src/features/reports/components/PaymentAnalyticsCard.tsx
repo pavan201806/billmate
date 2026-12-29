@@ -92,7 +92,7 @@ export function PaymentAnalyticsCard({ payments, totalSalesPaise }: PaymentAnaly
           </span>
         </div>
         <div className="p-gutter-sm rounded bg-light-error-container/60 border border-light-outline-variant flex flex-col">
-          <span className="font-label text-label-sm text-light-on-error-container">Pending</span>
+          <span className="font-label text-label-sm text-light-on-error-container">Unpaid</span>
           <span
             data-testid="status-pending-count"
             className="font-title text-title-md text-light-on-error-container tabular-nums"
@@ -104,7 +104,7 @@ export function PaymentAnalyticsCard({ payments, totalSalesPaise }: PaymentAnaly
 
       <div className="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant flex items-center justify-between gap-gutter-sm">
         <span className="font-label text-label-sm text-light-on-surface-variant">
-          Outstanding Balance (Period Invoices)
+          Total Receivable (Period Invoices)
         </span>
         <span className="font-title text-title-md text-on-warning-container tabular-nums">
           {formatPaiseToINR(payments.periodOutstandingPaise)}

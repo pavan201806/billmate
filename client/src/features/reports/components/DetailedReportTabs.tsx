@@ -348,7 +348,7 @@ export function DetailedReportTabs({ snapshot, activeTab, onTabChange }: Detaile
                         Product
                       </th>
                       <th className="py-3 px-gutter-md font-label text-label-md text-light-on-surface-variant">
-                        SKU
+                        SKU / Item Code
                       </th>
                       <th className="py-3 px-gutter-md font-label text-label-md text-light-on-surface-variant">
                         Category

@@ -367,7 +367,7 @@ export function CustomersPage() {
               className="lg:col-span-3 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
             >
               <option value="All">All Balances</option>
-              <option value="Due">Has Outstanding Dues</option>
+              <option value="Due">Has Total Receivable</option>
               <option value="Settled">Settled (₹0)</option>
             </select>
 

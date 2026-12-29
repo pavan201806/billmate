@@ -265,7 +265,7 @@ describe('Payment Collections UI (API-backed) & Billing History Sync', () => {
     });
 
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
-    await user.click(within(sidebar).getByRole('link', { name: /billing history/i }));
+    await user.click(within(sidebar).getByRole('link', { name: /sale invoices/i }));
     await waitFor(() => {
       expect(screen.getByTestId('kpi-paid-invoices')).toHaveTextContent('3');
     });
@@ -279,6 +279,6 @@ describe('Payment Collections UI (API-backed) & Billing History Sync', () => {
   it('blocks unauthorized users lacking payments:record from /collections', () => {
     renderAt('/collections', ['inventory:manage_products']);
     expect(screen.getByRole('alert')).toHaveTextContent(/access restricted/i);
-    expect(screen.queryByRole('heading', { name: /payment collections/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /payment-in/i })).not.toBeInTheDocument();
   });
 });

@@ -18,6 +18,11 @@ const STATUS_BADGE: Record<Exclude<PaymentStatus, 'Paid'>, string> = {
   Pending: 'bg-light-error-container text-light-on-error-container',
 };
 
+const PAYMENT_STATUS_LABEL: Record<Exclude<PaymentStatus, 'Paid'>, string> = {
+  Partial: 'Partial',
+  Pending: 'Unpaid',
+};
+
 const EMPTY_SUMMARY: CollectionsSummaryResponse = {
   totalOutstandingPaise: 0,
   totalCollectedPaise: 0,
@@ -134,7 +139,7 @@ export function PaymentCollectionsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Payment Collections"
+        title="Payment-In"
         subtitle="Track outstanding customer invoices, record persistent settlements, and review payment receipts"
       />
 
@@ -170,7 +175,7 @@ export function PaymentCollectionsPage() {
 
       {isLoading && invoices.length === 0 && payments.length === 0 && (
         <div className="p-gutter-md rounded border border-light-outline-variant bg-light-surface font-body text-body-sm text-light-on-surface-variant">
-          Loading payment collections...
+          Loading Payment-In records...
         </div>
       )}
 
@@ -182,13 +187,13 @@ export function PaymentCollectionsPage() {
 
       {/* 4 Summary KPI Cards */}
       <section
-        aria-label="Payment collections summary"
+        aria-label="Payment-In summary"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md lg:gap-gutter-lg"
       >
         <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
           <div className="flex items-center justify-between">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              Total Outstanding Amount
+              Total Receivable
             </span>
             <span className="w-8 h-8 rounded bg-warning-container text-on-warning-container inline-flex items-center justify-center">
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -232,7 +237,7 @@ export function PaymentCollectionsPage() {
         <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
           <div className="flex items-center justify-between">
             <span className="font-label text-label-md text-light-on-surface-variant">
-              Pending Invoices
+              Unpaid Invoices
             </span>
             <span className="w-8 h-8 rounded bg-light-error-container text-light-on-error-container inline-flex items-center justify-center">
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -322,7 +327,7 @@ export function PaymentCollectionsPage() {
               className="lg:col-span-3 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
             >
               <option value="All">All Outstanding</option>
-              <option value="Pending">Pending Only</option>
+              <option value="Pending">Unpaid Only</option>
               <option value="Partial">Partially Paid Only</option>
             </select>
 
@@ -449,7 +454,11 @@ export function PaymentCollectionsPage() {
                             STATUS_BADGE[inv.paymentStatus as Exclude<PaymentStatus, 'Paid'>]
                           }`}
                         >
-                          {inv.paymentStatus}
+                          {
+                            PAYMENT_STATUS_LABEL[
+                              inv.paymentStatus as Exclude<PaymentStatus, 'Paid'>
+                            ]
+                          }
                         </span>
                       </td>
                       <td className="px-gutter-md py-3 text-right whitespace-nowrap sticky right-0 bg-light-surface">
@@ -494,7 +503,7 @@ export function PaymentCollectionsPage() {
                         STATUS_BADGE[inv.paymentStatus as Exclude<PaymentStatus, 'Paid'>]
                       }`}
                     >
-                      {inv.paymentStatus}
+                      {PAYMENT_STATUS_LABEL[inv.paymentStatus as Exclude<PaymentStatus, 'Paid'>]}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1 text-body-sm">

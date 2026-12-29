@@ -289,7 +289,7 @@ describe('Products & Inventory Management UI (API-backed) + POS Sync', () => {
     expect(screen.getByTestId('kpi-low-stock')).toHaveTextContent('2');
     expect(screen.getByTestId('kpi-out-of-stock')).toHaveTextContent('1');
 
-    const search = screen.getByLabelText(/search products by name, sku, or barcode/i);
+    const search = screen.getByLabelText(/search items by name, sku \/ item code, or barcode/i);
 
     await user.type(search, '8901234560011');
     await waitFor(() => {
@@ -375,28 +375,28 @@ describe('Products & Inventory Management UI (API-backed) + POS Sync', () => {
     renderAt('/inventory/products');
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /^add product$/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^add item$/i })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /^add product$/i }));
-    const dialog = screen.getByRole('dialog', { name: /add new product/i });
+    await user.click(screen.getByRole('button', { name: /^add item$/i }));
+    const dialog = screen.getByRole('dialog', { name: /add new item/i });
 
-    await user.click(within(dialog).getByRole('button', { name: /^add product$/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^add item$/i }));
     expect(within(dialog).getByRole('alert')).toBeInTheDocument();
 
-    await user.type(within(dialog).getByLabelText(/product name/i), 'Groundnut Oil 5L');
+    await user.type(within(dialog).getByLabelText(/item name/i), 'Groundnut Oil 5L');
     await user.type(within(dialog).getByLabelText(/^sku/i), 'OIL-GD15');
     await user.type(within(dialog).getByLabelText(/purchase price/i), '900');
-    await user.type(within(dialog).getByLabelText(/selling price/i), '850');
-    await user.click(within(dialog).getByRole('button', { name: /^add product$/i }));
+    await user.type(within(dialog).getByLabelText(/sale price \(excl\. tax\)/i), '850');
+    await user.click(within(dialog).getByRole('button', { name: /^add item$/i }));
     expect(within(dialog).getByRole('alert')).toHaveTextContent(
       /cannot be less than purchase price/i,
     );
 
-    const sellInput = within(dialog).getByLabelText(/selling price/i);
+    const sellInput = within(dialog).getByLabelText(/sale price \(excl\. tax\)/i);
     await user.clear(sellInput);
     await user.type(sellInput, '980');
-    await user.click(within(dialog).getByRole('button', { name: /^add product$/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^add item$/i }));
     await waitFor(() => {
       expect(within(dialog).getByRole('alert')).toHaveTextContent(/already exists/i);
     });
@@ -407,7 +407,7 @@ describe('Products & Inventory Management UI (API-backed) + POS Sync', () => {
     const stockInput = within(dialog).getByLabelText(/opening stock/i);
     await user.clear(stockInput);
     await user.type(stockInput, '12');
-    await user.click(within(dialog).getByRole('button', { name: /^add product$/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^add item$/i }));
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -430,11 +430,11 @@ describe('Products & Inventory Management UI (API-backed) + POS Sync', () => {
     const viewDialog = screen.getByRole('dialog', { name: /gold drop refined oil 15 kg/i });
     expect(within(viewDialog).getByText('8901234560011')).toBeInTheDocument();
 
-    await user.click(within(viewDialog).getByRole('button', { name: /edit product/i }));
-    const editDialog = screen.getByRole('dialog', { name: /edit product/i });
+    await user.click(within(viewDialog).getByRole('button', { name: /edit item/i }));
+    const editDialog = screen.getByRole('dialog', { name: /edit item/i });
     expect(within(editDialog).getByLabelText(/available stock \(read-only\)/i)).toBeDisabled();
 
-    const nameInput = within(editDialog).getByLabelText(/product name/i);
+    const nameInput = within(editDialog).getByLabelText(/item name/i);
     await user.clear(nameInput);
     await user.type(nameInput, 'Gold Drop Oil 15 kg Premium');
     await user.click(within(editDialog).getByRole('button', { name: /save changes/i }));
@@ -459,7 +459,7 @@ describe('Products & Inventory Management UI (API-backed) + POS Sync', () => {
 
     await user.click(screen.getByRole('button', { name: /archive tata iodized salt 1 kg/i }));
     const archiveDialog = screen.getByRole('dialog', { name: /archive tata iodized salt 1 kg/i });
-    await user.click(within(archiveDialog).getByRole('button', { name: /archive product/i }));
+    await user.click(within(archiveDialog).getByRole('button', { name: /archive item/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId('kpi-total-products')).toHaveTextContent('8');
@@ -474,7 +474,7 @@ describe('Products & Inventory Management UI (API-backed) + POS Sync', () => {
     });
 
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
-    await user.click(within(sidebar).getByRole('link', { name: /new billing/i }));
+    await user.click(within(sidebar).getByRole('link', { name: /\+ add sale/i }));
     await waitFor(() => {
       expect(screen.getByText('Gold Drop Refined Oil 15 kg')).toBeInTheDocument();
     });

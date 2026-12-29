@@ -268,7 +268,7 @@ export function ReportsAnalyticsPage() {
               [
                 ['sales', 'Sales Trend'],
                 ['collections', 'Collections'],
-                ['outstanding', 'Outstanding'],
+                ['outstanding', 'Total Receivable'],
                 ['purchases', 'Purchases'],
                 ['products', 'Product Sales'],
                 ['customers', 'Customers'],
@@ -393,7 +393,7 @@ export function ReportsAnalyticsPage() {
               Unpaid &amp; Partial Invoices
             </span>
             <span className="font-label text-label-md text-on-warning-container tabular-nums">
-              Total Outstanding: {formatPaiseToINR(outstanding.totalOutstandingPaise)}
+              Total Receivable: {formatPaiseToINR(outstanding.totalOutstandingPaise)}
             </span>
           </div>
           <table className="w-full text-left border-collapse min-w-[680px]">
@@ -416,7 +416,7 @@ export function ReportsAnalyticsPage() {
                     colSpan={6}
                     className="px-gutter-md py-gutter-lg text-center font-body text-body-sm text-light-on-surface-variant"
                   >
-                    No outstanding invoices.
+                    No unpaid or partial invoices.
                   </td>
                 </tr>
               ) : (
@@ -491,7 +491,7 @@ export function ReportsAnalyticsPage() {
                   Gross Sales
                 </th>
                 <th className="px-gutter-md py-2 font-label text-label-sm text-right">
-                  Outstanding
+                  Total Receivable
                 </th>
               </tr>
             </thead>

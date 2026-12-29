@@ -132,7 +132,7 @@ export function StockInwardPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Stock Inward & Purchases"
+        title="Purchase Bills"
         subtitle={`Create supplier purchases, track receiving status, and sync received stock to inventory${business?.name ? ` for ${business.name}` : ''}`}
         actions={
           canCreatePurchase && (

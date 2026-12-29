@@ -65,8 +65,8 @@ export function ArchiveProductModal({
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
               {isArchiving
-                ? 'Deactivating this product preserves its record and existing billing references, while hiding it from normal POS product selection.'
-                : 'Restoring this product makes it active and selectable again on the New Billing (POS) screen.'}
+                ? 'Deactivating this item preserves its record and existing billing references, while hiding it from normal + Add Sale item selection.'
+                : 'Restoring this item makes it active and selectable again on the + Add Sale screen.'}
             </p>
           </div>
         </div>
@@ -101,8 +101,8 @@ export function ArchiveProductModal({
                 ? 'Archiving...'
                 : 'Restoring...'
               : isArchiving
-                ? 'Archive Product'
-                : 'Restore Product'}
+                ? 'Archive Item'
+                : 'Restore Item'}
           </button>
         </div>
       </div>

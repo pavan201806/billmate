@@ -235,7 +235,7 @@ export function NewBillingPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="New Billing (POS)"
+        title="+ Add Sale"
         subtitle="Select customer, browse products, and save invoices directly to the ledger"
         actions={
           <span className="px-3 py-1 rounded-full bg-light-primary-tint text-light-on-primary-tint font-label text-label-sm whitespace-nowrap">
@@ -254,7 +254,7 @@ export function NewBillingPage() {
         </span>
         <span className="font-body text-body-sm">
           <strong>Live billing:</strong> Products, customers, and confirmed invoices persist in the
-          database with atomic stock deduction. Payment collections are recorded separately.
+          database with atomic stock deduction. Payment-In receipts are recorded separately.
         </span>
       </div>
 

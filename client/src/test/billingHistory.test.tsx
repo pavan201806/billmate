@@ -230,6 +230,6 @@ describe('Billing History UI & Invoice Snapshots', () => {
   it('blocks unauthorized users from accessing /billing/history directly', () => {
     renderAt('/billing/history', ['inventory:manage_products']);
     expect(screen.getByRole('alert')).toHaveTextContent(/access restricted/i);
-    expect(screen.queryByRole('heading', { name: /billing history/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /sale invoices/i })).not.toBeInTheDocument();
   });
 });

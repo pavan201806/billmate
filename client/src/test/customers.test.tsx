@@ -399,7 +399,7 @@ describe('Customer Management UI (API-backed), Store & POS Integration', () => {
     });
 
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
-    await user.click(within(sidebar).getByRole('link', { name: /new billing/i }));
+    await user.click(within(sidebar).getByRole('link', { name: /\+ add sale/i }));
     await user.click(await screen.findByRole('button', { name: /change customer/i }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /kumar general store/i })).toBeInTheDocument();

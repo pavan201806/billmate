@@ -271,7 +271,7 @@ export function CreatePurchaseModal({ onClose, onSuccess }: CreatePurchaseModalP
               id="create-purchase-title"
               className="font-headline text-headline-sm text-light-on-surface"
             >
-              Create Purchase / Stock Inward Order
+              Create Purchase Bill
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
               Stock is added to inventory only when quantities are explicitly received.
@@ -439,7 +439,7 @@ export function CreatePurchaseModal({ onClose, onSuccess }: CreatePurchaseModalP
           <section className="flex flex-col gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-title text-title-md text-light-on-surface">
-                Add Products from Catalog
+                Add Items from Catalog
               </span>
               <span className="font-label text-label-sm text-light-on-surface-variant">
                 Duplicate selections merge automatically
@@ -457,8 +457,8 @@ export function CreatePurchaseModal({ onClose, onSuccess }: CreatePurchaseModalP
                 type="search"
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
-                aria-label="Search catalog products to add"
-                placeholder="Search product by name or SKU..."
+                aria-label="Search catalog items to add"
+                placeholder="Search item by name or SKU / Item Code..."
                 className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:bg-light-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
               />
             </div>

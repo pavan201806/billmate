@@ -188,8 +188,8 @@ export function ProductsInventoryPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Products & Inventory"
-        subtitle="Manage catalog SKUs, categories, pricing, GST rates, thresholds, and stock health"
+        title="Items & Inventory"
+        subtitle="Manage catalog SKUs / item codes, categories, pricing, GST rates, thresholds, and stock health"
         actions={
           canManageProducts ? (
             <div className="flex flex-wrap items-center gap-gutter-xs">
@@ -217,7 +217,7 @@ export function ProductsInventoryPage() {
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   add
                 </span>
-                <span>Add Product</span>
+                <span>Add Item</span>
               </button>
             </div>
           ) : undefined
@@ -354,14 +354,14 @@ export function ProductsInventoryPage() {
                 id="product-catalog-heading"
                 className="font-headline text-headline-sm text-light-on-surface"
               >
-                Product Catalog
+                Items Catalog
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant">
-                Search by name, SKU, or barcode and filter by category or stock health
+                Search by name, SKU / Item Code, or barcode and filter by category or stock health
               </p>
             </div>
             <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-              Showing {products.length} of {pagination.totalItems} products
+              Showing {products.length} of {pagination.totalItems} items
             </span>
           </div>
 
@@ -381,8 +381,8 @@ export function ProductsInventoryPage() {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                placeholder="Search name, SKU, or barcode..."
-                aria-label="Search products by name, SKU, or barcode"
+                placeholder="Search name, SKU / Item Code, or barcode..."
+                aria-label="Search items by name, SKU / Item Code, or barcode"
                 className="w-full pl-9 pr-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface placeholder:text-light-outline focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
               />
             </div>
@@ -495,16 +495,16 @@ export function ProductsInventoryPage() {
                 <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
                   <tr>
                     <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
-                      Product Name
+                      Item Name
                     </th>
                     <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
-                      SKU
+                      SKU / Item Code
                     </th>
                     <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
                       Category
                     </th>
                     <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap text-right">
-                      Selling Price
+                      Sale Price (Excl. Tax)
                     </th>
                     <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap text-right">
                       Purchase Price

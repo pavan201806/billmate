@@ -253,7 +253,7 @@ describe('Sales Returns & Refund Management UI + Accounting Consistency', () => 
 
     const { unmount: unmountView } = renderAt('/returns', ['billing:view_history']);
     expect(
-      await screen.findByRole('heading', { name: /sales returns & refunds/i }),
+      await screen.findByRole('heading', { name: /sales return \/ credit note/i }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /create sales return/i })).not.toBeInTheDocument();
     unmountView();

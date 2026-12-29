@@ -19,28 +19,28 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
   },
   {
     id: 'new-billing',
-    label: 'New Billing',
+    label: '+ Add Sale',
     path: '/billing/new',
     icon: 'receipt_long',
     requiredPermission: 'billing:create',
   },
   {
     id: 'billing-history',
-    label: 'Billing History',
+    label: 'Sale Invoices',
     path: '/billing/history',
     icon: 'history',
     requiredPermission: 'billing:view_history',
   },
   {
     id: 'sales-returns',
-    label: 'Sales Returns',
+    label: 'Sales Return / Credit Note',
     path: '/returns',
     icon: 'assignment_return',
     requiredAnyPermissions: ['billing:view_history', 'billing:cancel_adjust'],
   },
   {
     id: 'products-inventory',
-    label: 'Products & Inventory',
+    label: 'Items & Inventory',
     path: '/inventory/products',
     icon: 'inventory_2',
     requiredAnyPermissions: [
@@ -52,7 +52,7 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
   },
   {
     id: 'stock-inward',
-    label: 'Stock Inward',
+    label: 'Purchase Bills',
     path: '/inventory/purchases',
     icon: 'local_shipping',
     requiredAnyPermissions: ['inventory:update_stock', 'inventory:manage_products'],
@@ -77,7 +77,7 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
   },
   {
     id: 'payment-collections',
-    label: 'Payment Collections',
+    label: 'Payment-In',
     path: '/collections',
     icon: 'account_balance_wallet',
     requiredPermission: 'payments:record',
@@ -130,14 +130,14 @@ export const getPageTitleByPath = (pathname: string): string => {
   if (exact) {
     return exact.id === 'dashboard' ? 'Business Dashboard' : exact.label;
   }
-  if (pathname.startsWith('/billing/new')) return 'New Billing';
-  if (pathname.startsWith('/billing/history')) return 'Billing History';
-  if (pathname.startsWith('/returns')) return 'Sales Returns & Refunds';
-  if (pathname.startsWith('/inventory/purchases')) return 'Stock Inward & Purchases';
+  if (pathname.startsWith('/billing/new')) return '+ Add Sale';
+  if (pathname.startsWith('/billing/history')) return 'Sale Invoices';
+  if (pathname.startsWith('/returns')) return 'Sales Return / Credit Note';
+  if (pathname.startsWith('/inventory/purchases')) return 'Purchase Bills';
   if (pathname.startsWith('/inventory/stock-audit')) return 'Physical Stock Audit';
-  if (pathname.startsWith('/inventory')) return 'Products & Inventory';
+  if (pathname.startsWith('/inventory')) return 'Items & Inventory';
   if (pathname.startsWith('/customers')) return 'Customers';
-  if (pathname.startsWith('/collections')) return 'Payment Collections';
+  if (pathname.startsWith('/collections')) return 'Payment-In';
   if (pathname.startsWith('/reports')) return 'Reports & Analytics';
   if (pathname.startsWith('/staff')) return 'Staff Management';
   if (pathname.startsWith('/settings')) return 'Settings';

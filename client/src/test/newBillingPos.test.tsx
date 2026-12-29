@@ -121,7 +121,7 @@ describe('New Billing (POS) Screen', () => {
       expect(screen.getByText('Gold Drop Refined Oil 15 kg')).toBeInTheDocument();
     });
 
-    const searchInput = screen.getByLabelText(/search product by name or sku/i);
+    const searchInput = screen.getByLabelText(/search item by name or sku \/ item code/i);
     await user.type(searchInput, 'OIL-GD15');
     expect(screen.getByText('Gold Drop Refined Oil 15 kg')).toBeInTheDocument();
     expect(screen.queryByText('Sona Masoori Rice 25 kg')).not.toBeInTheDocument();

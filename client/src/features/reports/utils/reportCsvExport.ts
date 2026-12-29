@@ -119,7 +119,14 @@ export const buildReportCsv = (snapshot: ReportsSnapshot, tab: ReportTabKey): Bu
 
     case 'product':
       filePrefix = 'product-sales-report';
-      headers = ['SKU', 'Product Name', 'Category', 'Unit', 'Quantity Sold', 'Sales Revenue (INR)'];
+      headers = [
+        'SKU / Item Code',
+        'Product Name',
+        'Category',
+        'Unit',
+        'Quantity Sold',
+        'Sales Revenue (INR)',
+      ];
       rows = snapshot.inventory.productSalesRows.map((row) => [
         row.sku,
         row.productName,

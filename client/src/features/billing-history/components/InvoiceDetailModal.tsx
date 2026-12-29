@@ -15,6 +15,12 @@ const PAYMENT_STATUS_CLASSES = {
   Pending: 'bg-light-error-container text-light-on-error-container',
 } as const;
 
+const PAYMENT_STATUS_LABEL = {
+  Paid: 'Paid',
+  Partial: 'Partial',
+  Pending: 'Unpaid',
+} as const;
+
 export function InvoiceDetailModal({ invoice, onClose }: InvoiceDetailModalProps) {
   const business = useAuthStore((s) => s.business);
   const [copied, setCopied] = useState(false);
@@ -70,7 +76,7 @@ export function InvoiceDetailModal({ invoice, onClose }: InvoiceDetailModalProps
               <span
                 className={`px-2 py-0.5 rounded-full font-label text-label-sm ${PAYMENT_STATUS_CLASSES[invoice.paymentStatus]}`}
               >
-                {invoice.paymentStatus}
+                {PAYMENT_STATUS_LABEL[invoice.paymentStatus]}
               </span>
               {invoice.invoiceStatus === 'Cancelled' && (
                 <span className="px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-surface-variant font-label text-label-sm">

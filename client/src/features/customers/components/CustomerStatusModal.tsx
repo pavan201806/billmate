@@ -66,7 +66,7 @@ export function CustomerStatusModal({
             <p className="font-body text-body-sm text-light-on-surface-variant">
               {isDeactivating
                 ? 'Deactivating this customer preserves their record and balance history, while hiding them from POS customer selection.'
-                : 'Reactivating this customer makes them selectable again on the New Billing (POS) screen.'}
+                : 'Reactivating this customer makes them selectable again on the + Add Sale screen.'}
             </p>
           </div>
         </div>

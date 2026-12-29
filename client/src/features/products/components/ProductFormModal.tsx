@@ -230,12 +230,12 @@ export function ProductFormModal({
               id="product-form-title"
               className="font-headline text-headline-md text-light-on-surface"
             >
-              {isEdit ? 'Edit Product' : 'Add New Product'}
+              {isEdit ? 'Edit Item' : 'Add New Item'}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
               {isEdit
                 ? 'Update catalog details and pricing. Stock adjustments are handled separately.'
-                : 'Add a new SKU to the persistent product catalog.'}
+                : 'Add a new SKU / Item Code to the persistent items catalog.'}
             </p>
           </div>
           <button
@@ -261,7 +261,7 @@ export function ProductFormModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
             <div className="sm:col-span-2 flex flex-col gap-gutter-xs">
               <label htmlFor="prod-name" className="font-label text-label-md text-light-on-surface">
-                Product Name *
+                Item Name *
               </label>
               <input
                 id="prod-name"
@@ -279,7 +279,7 @@ export function ProductFormModal({
 
             <div className="flex flex-col gap-gutter-xs">
               <label htmlFor="prod-sku" className="font-label text-label-md text-light-on-surface">
-                SKU *
+                SKU / Item Code *
               </label>
               <input
                 id="prod-sku"
@@ -397,7 +397,7 @@ export function ProductFormModal({
                 htmlFor="prod-selling-price"
                 className="font-label text-label-md text-light-on-surface"
               >
-                Selling Price (₹) *
+                Sale Price (Excl. Tax) (₹) *
               </label>
               <input
                 id="prod-selling-price"
@@ -539,7 +539,7 @@ export function ProductFormModal({
               disabled={isSubmitting || selectableCategories.length === 0}
               className="px-gutter-lg py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary disabled:opacity-60"
             >
-              {isSubmitting ? 'Saving...' : isEdit ? 'Save Changes' : 'Add Product'}
+              {isSubmitting ? 'Saving...' : isEdit ? 'Save Changes' : 'Add Item'}
             </button>
           </div>
         </form>

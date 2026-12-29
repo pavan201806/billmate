@@ -120,7 +120,7 @@ export function ProductDetailModal({
           </div>
           <div className="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant">
             <span className="block font-label text-label-sm text-light-on-surface-variant">
-              Selling Price (Margin: {formatPaiseToINR(marginPaise)})
+              Sale Price (Excl. Tax) (Margin: {formatPaiseToINR(marginPaise)})
             </span>
             <span className="font-headline text-title-md text-light-primary tabular-nums">
               {formatPaiseToINR(product.sellingPricePaise)}
@@ -179,7 +179,7 @@ export function ProductDetailModal({
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 edit
               </span>
-              <span>Edit Product</span>
+              <span>Edit Item</span>
             </button>
           )}
         </div>

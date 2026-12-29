@@ -338,8 +338,8 @@ export function AuditEditorModal({ mode, audit, onClose, onSaved }: AuditEditorM
                   type="search"
                   value={productSearch}
                   onChange={(e) => setProductSearch(e.target.value)}
-                  aria-label="Search active products by name, SKU, or barcode"
-                  placeholder="Search by product name, SKU, or barcode..."
+                  aria-label="Search active items by name, SKU / Item Code, or barcode"
+                  placeholder="Search by item name, SKU / Item Code, or barcode..."
                   className="w-full pl-9 pr-3 py-2 rounded bg-light-surface-container-low border border-light-outline-variant font-body text-body-sm focus:bg-light-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
                 />
               </div>

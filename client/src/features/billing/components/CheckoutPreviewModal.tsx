@@ -109,7 +109,7 @@ export function CheckoutPreviewModal({
                 Invoice <span className="font-mono">{createdInvoice.invoiceNumber}</span> saved:
               </strong>{' '}
               Stock has been deducted atomically and the immutable invoice snapshot is now available
-              in Billing History. Record incoming payment separately in Payment Collections.
+              in Sale Invoices. Record incoming payment separately in Payment-In.
             </span>
           </div>
         ) : isPersistedFlow ? (
@@ -126,7 +126,7 @@ export function CheckoutPreviewModal({
             <span className="font-body text-body-sm">
               <strong>Ready to save:</strong> Confirming generates an invoice number, stores an
               immutable snapshot, and deducts stock atomically. Incoming payments are recorded
-              separately (Status: Pending until collected).
+              separately (Status: Unpaid until collected).
             </span>
           </div>
         ) : (
@@ -175,7 +175,7 @@ export function CheckoutPreviewModal({
             </span>
             <span className="font-label text-label-sm text-light-on-surface-variant">
               {createdInvoice
-                ? `${createdInvoice.paymentStatus} • ${createdInvoice.customerType} Account`
+                ? `${createdInvoice.paymentStatus === 'Pending' ? 'Unpaid' : createdInvoice.paymentStatus} • ${createdInvoice.customerType} Account`
                 : `${customer.type} Account`}
             </span>
           </div>

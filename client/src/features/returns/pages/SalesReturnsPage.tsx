@@ -111,8 +111,8 @@ export function SalesReturnsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Sales Returns & Refunds"
-        subtitle={`Process customer sales returns, optional inventory restock, and outgoing refunds${business?.name ? ` for ${business.name}` : ''}`}
+        title="Sales Return / Credit Note"
+        subtitle={`Process customer sales returns, credit notes, optional inventory restock, and outgoing refunds${business?.name ? ` for ${business.name}` : ''}`}
         actions={
           canCreateReturn && (
             <button
@@ -142,7 +142,7 @@ export function SalesReturnsPage() {
         <span className="font-body text-body-sm">
           <strong>Live credit-note-first ledger:</strong> Sales returns reduce unpaid invoice
           balances before creating refundable excess. Outgoing refunds persist in a separate ledger
-          isolated from incoming Payment Collections.
+          isolated from incoming Payment-In receipts.
         </span>
       </div>
 
@@ -171,7 +171,7 @@ export function SalesReturnsPage() {
 
       {/* KPI Cards */}
       <section
-        aria-label="Sales returns summary"
+        aria-label="Sales Return / Credit Note summary"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md"
       >
         <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-xs">
@@ -408,7 +408,10 @@ export function SalesReturnsPage() {
         ) : (
           <>
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left border-collapse" aria-label="Sales Returns">
+              <table
+                className="w-full text-left border-collapse"
+                aria-label="Sales Return / Credit Note"
+              >
                 <thead>
                   <tr className="bg-light-surface-container-low border-b border-light-outline-variant">
                     <th className="py-3 px-gutter-md font-label text-label-md text-light-on-surface-variant">
@@ -619,7 +622,7 @@ export function SalesReturnsPage() {
           <div>
             <h2 className="font-headline text-headline-sm">Outgoing Refund Ledger</h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              Tracked separately from incoming Payment Collections.
+              Tracked separately from incoming Payment-In receipts.
             </p>
           </div>
           <span className="font-label text-label-sm tabular-nums">

@@ -99,17 +99,19 @@ describe('Authenticated Application Shell & Dashboard', () => {
     const sidebar = screen.getByRole('complementary', { name: /primary navigation/i });
     for (const label of [
       'Dashboard',
-      'New Billing',
-      'Billing History',
-      'Products & Inventory',
+      '+ Add Sale',
+      'Sale Invoices',
+      'Items & Inventory',
       'Customers',
-      'Payment Collections',
+      'Payment-In',
       'Reports & Analytics',
       'Staff Management',
       'Settings',
     ]) {
       expect(
-        within(sidebar).getByRole('link', { name: new RegExp(label, 'i') }),
+        within(sidebar).getByRole('link', {
+          name: label === '+ Add Sale' ? /\+ add sale/i : new RegExp(label, 'i'),
+        }),
       ).toBeInTheDocument();
     }
   });
@@ -140,8 +142,8 @@ describe('Authenticated Application Shell & Dashboard', () => {
     const { unmount } = renderAt('/dashboard');
 
     const sidebar = await screen.findByRole('complementary', { name: /primary navigation/i });
-    expect(within(sidebar).getByRole('link', { name: /new billing/i })).toBeInTheDocument();
-    expect(within(sidebar).getByRole('link', { name: /payment collections/i })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: /\+ add sale/i })).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: /payment-in/i })).toBeInTheDocument();
     expect(
       within(sidebar).queryByRole('link', { name: /staff management/i }),
     ).not.toBeInTheDocument();
@@ -168,15 +170,11 @@ describe('Authenticated Application Shell & Dashboard', () => {
     renderAt('/dashboard');
 
     const sidebar = await screen.findByRole('complementary', { name: /primary navigation/i });
-    expect(
-      within(sidebar).getByRole('link', { name: /products & inventory/i }),
-    ).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: /items & inventory/i })).toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: /reports & analytics/i })).toBeInTheDocument();
-    expect(within(sidebar).queryByRole('link', { name: /new billing/i })).not.toBeInTheDocument();
-    expect(
-      within(sidebar).queryByRole('link', { name: /payment collections/i }),
-    ).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /^new bill$/i })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: /\+ add sale/i })).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: /payment-in/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^\+ add sale$/i })).not.toBeInTheDocument();
     expect(await screen.findByTestId('dash-total-products')).toHaveTextContent('42');
     expect(screen.queryByTestId('dash-net-sales')).not.toBeInTheDocument();
   });

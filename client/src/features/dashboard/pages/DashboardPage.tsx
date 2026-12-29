@@ -62,7 +62,7 @@ export function DashboardPage() {
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   add
                 </span>
-                <span>New Bill</span>
+                <span>+ Add Sale</span>
               </Link>
             )}
           </>
@@ -131,7 +131,7 @@ export function DashboardPage() {
 
               <article className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-1">
                 <span className="font-label text-label-md text-light-on-surface-variant">
-                  Outstanding Dues
+                  Total Receivable
                 </span>
                 <span
                   data-testid="dash-outstanding"
@@ -210,7 +210,7 @@ export function DashboardPage() {
             <span className="material-symbols-outlined text-light-primary" aria-hidden="true">
               receipt_long
             </span>
-            <span className="font-label text-label-lg">New Billing (POS)</span>
+            <span className="font-label text-label-lg">+ Add Sale</span>
           </Link>
         )}
         {hasPermission('payments:record') && (
@@ -221,7 +221,7 @@ export function DashboardPage() {
             <span className="material-symbols-outlined text-light-primary" aria-hidden="true">
               account_balance_wallet
             </span>
-            <span className="font-label text-label-lg">Payment Collections</span>
+            <span className="font-label text-label-lg">Payment-In</span>
           </Link>
         )}
         {(hasPermission('inventory:update_stock') ||
@@ -233,7 +233,7 @@ export function DashboardPage() {
             <span className="material-symbols-outlined text-light-primary" aria-hidden="true">
               local_shipping
             </span>
-            <span className="font-label text-label-lg">Stock Inward</span>
+            <span className="font-label text-label-lg">Purchase Bills</span>
           </Link>
         )}
         {(hasPermission('reports:export') || hasPermission('inventory:view_reports')) && (

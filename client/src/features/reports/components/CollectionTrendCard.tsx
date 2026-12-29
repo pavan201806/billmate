@@ -53,7 +53,7 @@ export function CollectionTrendCard({ sales }: CollectionTrendCardProps) {
             No payments collected in this period
           </p>
           <p className="font-body text-body-sm text-light-on-surface-variant">
-            Collections recorded in Payment Collections will appear here by payment date.
+            Receipts recorded in Payment-In will appear here by payment date.
           </p>
         </div>
       ) : (

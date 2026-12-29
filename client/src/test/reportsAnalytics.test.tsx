@@ -267,7 +267,7 @@ describe('Reports & Analytics calculations, CSV export, and UI', () => {
     await user.click(screen.getByRole('tab', { name: /^collections$/i }));
     expect(screen.getByText('2026-12-27')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: /^outstanding$/i }));
+    await user.click(screen.getByRole('tab', { name: /^total receivable$/i }));
     expect(screen.getByText('INV-2026-0001')).toBeInTheDocument();
     expect(screen.getByText('Ravi Stores')).toBeInTheDocument();
 

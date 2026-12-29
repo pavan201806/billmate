@@ -95,8 +95,8 @@ export function ProductBrowserCard({
           type="search"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search product by name or SKU (e.g., Gold Drop, OIL-GD15)..."
-          aria-label="Search product by name or SKU"
+          placeholder="Search item by name or SKU / Item Code (e.g., Gold Drop, OIL-GD15)..."
+          aria-label="Search item by name or SKU / Item Code"
           className="w-full pl-10 pr-3 py-2.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-md text-light-on-surface placeholder:text-light-outline focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
         />
       </div>
@@ -235,7 +235,7 @@ export function ProductBrowserCard({
                       {formatPaiseToINR(product.sellingPricePaise)}
                     </span>
                     <span className="font-body text-label-sm text-light-on-surface-variant">
-                      per {product.unit}
+                      per {product.unit} (Excl. Tax)
                     </span>
                   </div>
 
