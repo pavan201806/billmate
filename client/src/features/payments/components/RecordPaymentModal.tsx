@@ -22,6 +22,7 @@ interface RecordPaymentModalProps {
   invoice: BillingHistoryInvoice | null;
   recordedBy: string;
   onClose: () => void;
+  onDraftChange?: () => void;
   onSubmit: (
     input: RecordPaymentInput,
   ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string };
@@ -31,6 +32,7 @@ export function RecordPaymentModal({
   invoice,
   recordedBy,
   onClose,
+  onDraftChange,
   onSubmit,
 }: RecordPaymentModalProps) {
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -57,11 +59,11 @@ export function RecordPaymentModal({
   useEffect(() => {
     if (!invoice) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !isSubmitting) onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [invoice, onClose]);
+  }, [invoice, isSubmitting, onClose]);
 
   const enteredPaise = useMemo(() => parseRupeesToPaise(amount), [amount]);
 
@@ -78,6 +80,7 @@ export function RecordPaymentModal({
     setAmount(paiseToInputString(targetPaise));
     setErrorMessage(null);
     setFieldErrors((prev) => ({ ...prev, amount: '' }));
+    onDraftChange?.();
   };
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -142,7 +145,9 @@ export function RecordPaymentModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-light-on-surface/50"
-      onClick={onClose}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
     >
       <div
         role="dialog"
@@ -165,9 +170,10 @@ export function RecordPaymentModal({
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
             aria-label="Close record payment modal"
-            className="p-1 rounded text-light-on-surface-variant hover:bg-light-surface-container-low"
+            className="p-1 rounded text-light-on-surface-variant hover:bg-light-surface-container-low disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
               close
@@ -239,7 +245,10 @@ export function RecordPaymentModal({
               type="text"
               inputMode="decimal"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                onDraftChange?.();
+              }}
               placeholder="0.00"
               className={`${inputClass('amount')} tabular-nums`}
             />
@@ -277,7 +286,10 @@ export function RecordPaymentModal({
                     type="button"
                     role="radio"
                     aria-checked={active}
-                    onClick={() => setPaymentMethod(value)}
+                    onClick={() => {
+                      setPaymentMethod(value);
+                      onDraftChange?.();
+                    }}
                     className={`px-3 py-2 rounded border font-label text-label-md inline-flex items-center justify-center gap-1.5 transition-colors duration-state-change ${
                       active
                         ? 'bg-light-primary-tint border-light-primary text-light-on-primary-tint font-semibold'
@@ -303,7 +315,10 @@ export function RecordPaymentModal({
                 id="pay-date"
                 type="date"
                 value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
+                onChange={(e) => {
+                  setPaymentDate(e.target.value);
+                  onDraftChange?.();
+                }}
                 className={inputClass('paymentDate')}
               />
               {fieldErrors.paymentDate && (
@@ -321,7 +336,10 @@ export function RecordPaymentModal({
                 id="pay-ref"
                 type="text"
                 value={transactionReference}
-                onChange={(e) => setTransactionReference(e.target.value)}
+                onChange={(e) => {
+                  setTransactionReference(e.target.value);
+                  onDraftChange?.();
+                }}
                 placeholder="UTR / Cheque / Ref No."
                 className={`${inputClass('transactionReference')} font-mono`}
               />
@@ -341,7 +359,10 @@ export function RecordPaymentModal({
               id="pay-notes"
               rows={2}
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                onDraftChange?.();
+              }}
               placeholder="Add remark for this payment record..."
               className={inputClass('notes')}
             />

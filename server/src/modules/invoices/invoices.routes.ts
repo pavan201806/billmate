@@ -8,6 +8,7 @@ import { validateRequest } from '../../middleware/validate';
 import type { CounterService } from '../../services/counter.service';
 import type { IdempotencyService } from '../../services/idempotency.service';
 import { mongooseAuthRepository, type AuthRepository } from '../auth/auth.repository';
+import type { PaymentsRepository } from '../payments/payments.repository';
 import { createInvoicesController } from './invoices.controller';
 import { mongooseInvoicesRepository, type InvoicesRepository } from './invoices.repository';
 import {
@@ -20,6 +21,7 @@ import { createInvoicesService } from './invoices.service';
 
 export interface InvoicesRouterDeps {
   repo?: InvoicesRepository;
+  paymentsRepo?: PaymentsRepository;
   authRepo?: AuthRepository;
   counterService?: CounterService;
   idempotencyService?: IdempotencyService;
@@ -36,6 +38,7 @@ export const createInvoicesRouter = (deps: InvoicesRouterDeps = {}): Router => {
   const authRepo = deps.authRepo ?? mongooseAuthRepository;
   const service = createInvoicesService({
     repo,
+    paymentsRepo: deps.paymentsRepo,
     authRepo,
     counterService: deps.counterService,
     idempotencyService: deps.idempotencyService,

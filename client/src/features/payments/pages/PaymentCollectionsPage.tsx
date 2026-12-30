@@ -73,6 +73,10 @@ export function PaymentCollectionsPage() {
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const idempotencyKeyRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    idempotencyKeyRef.current = null;
+  }, [selectedInvoice?.id]);
+
   const loadCollections = useCallback(async () => {
     setIsLoading(true);
     setLoadError(null);
@@ -739,6 +743,9 @@ export function PaymentCollectionsPage() {
         invoice={selectedInvoice}
         recordedBy={user?.fullName ?? 'Staff Member'}
         onClose={() => setSelectedInvoice(null)}
+        onDraftChange={() => {
+          idempotencyKeyRef.current = null;
+        }}
         onSubmit={handleRecordPayment}
       />
 

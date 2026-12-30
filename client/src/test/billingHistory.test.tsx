@@ -6,6 +6,7 @@ import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
 import { invoicesApi } from '../features/billing/api/invoicesApi';
 import { MOCK_BILLING_HISTORY } from '../features/billing-history/data/mockInvoices';
+import { paymentsApi } from '../features/payments/api/paymentsApi';
 import {
   computeBillingHistorySummary,
   toLocalDateKey,
@@ -20,6 +21,18 @@ vi.mock('../features/billing/api/invoicesApi', async (importOriginal) => {
     invoicesApi: {
       ...actual.invoicesApi,
       listInvoices: vi.fn(),
+      getInvoice: vi.fn(),
+    },
+  };
+});
+
+vi.mock('../features/payments/api/paymentsApi', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../features/payments/api/paymentsApi')>();
+  return {
+    ...actual,
+    paymentsApi: {
+      ...actual.paymentsApi,
+      createPayment: vi.fn(),
     },
   };
 });
@@ -231,5 +244,111 @@ describe('Billing History UI & Invoice Snapshots', () => {
     renderAt('/billing/history', ['inventory:manage_products']);
     expect(screen.getByRole('alert')).toHaveTextContent(/access restricted/i);
     expect(screen.queryByRole('heading', { name: /sale invoices/i })).not.toBeInTheDocument();
+  });
+
+  it('hides Record Payment without payments:record permission and for Paid/Cancelled invoices', async () => {
+    const user = userEvent.setup();
+    renderAt('/billing/history', ['billing:view_history']);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /view inv-sample-1085/i })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: /view inv-sample-1085/i }));
+    const dialog = screen.getByRole('dialog', { name: /inv-sample-1085/i });
+    expect(
+      within(dialog).queryByRole('button', { name: /record payment/i }),
+    ).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /^close$/i }));
+
+    // Switch to authorized user and check Paid & Cancelled invoices
+    useAuthStore.setState({ permissions: ['billing:view_history', 'payments:record'] });
+    const paidInv = MOCK_BILLING_HISTORY.find((i) => i.paymentStatus === 'Paid')!;
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(`view ${paidInv.invoiceNumber}`, 'i') }),
+    );
+    const paidDialog = screen.getByRole('dialog', {
+      name: new RegExp(paidInv.invoiceNumber, 'i'),
+    });
+    expect(
+      within(paidDialog).queryByRole('button', { name: /record payment/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('records a payment directly from InvoiceDetailModal and refreshes the invoice', async () => {
+    const targetInv = MOCK_BILLING_HISTORY.find(
+      (i) => i.invoiceStatus === 'Active' && i.balanceDuePaise > 0,
+    )!;
+    const updatedInv = {
+      ...targetInv,
+      amountPaidPaise: targetInv.grandTotalPaise,
+      balanceDuePaise: 0,
+      paymentStatus: 'Paid' as const,
+    };
+
+    const createPaymentMock = vi.mocked(paymentsApi.createPayment);
+    const getInvoiceMock = vi.mocked(invoicesApi.getInvoice);
+
+    createPaymentMock.mockResolvedValueOnce({
+      payment: {
+        id: 'pay-detail-1',
+        receiptReference: 'REC-2627-0099',
+        invoiceId: targetInv.id,
+        invoiceNumber: targetInv.invoiceNumber,
+        customerId: targetInv.customerId,
+        customerName: targetInv.customerName,
+        customerPhone: targetInv.customerPhone,
+        amountPaise: targetInv.balanceDuePaise,
+        paymentMethod: 'Cash',
+        paymentDate: '2026-12-28',
+        recordedBy: 'Rajesh Sharma',
+        createdAt: '2026-12-28T12:00:00.000Z',
+      },
+      updatedInvoices: [
+        {
+          id: targetInv.id,
+          invoiceNumber: targetInv.invoiceNumber,
+          amountPaidPaise: targetInv.grandTotalPaise,
+          effectiveBalanceDuePaise: 0,
+          paymentStatus: 'PAID',
+        },
+      ],
+      replayed: false,
+    });
+    getInvoiceMock.mockResolvedValueOnce(updatedInv);
+
+    const user = userEvent.setup();
+    renderAt('/billing/history', ['billing:view_history', 'payments:record']);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: new RegExp(`view ${targetInv.invoiceNumber}`, 'i') }),
+      ).toBeInTheDocument();
+    });
+    await user.click(
+      screen.getByRole('button', { name: new RegExp(`view ${targetInv.invoiceNumber}`, 'i') }),
+    );
+
+    const detailDialog = screen.getByRole('dialog', {
+      name: new RegExp(targetInv.invoiceNumber, 'i'),
+    });
+    await user.click(within(detailDialog).getByRole('button', { name: /record payment/i }));
+
+    const paymentDialog = screen.getByRole('dialog', { name: /record payment/i });
+    await user.click(within(paymentDialog).getByRole('button', { name: /full balance/i }));
+    await user.click(within(paymentDialog).getByRole('button', { name: /confirm payment/i }));
+
+    await waitFor(() => {
+      expect(createPaymentMock).toHaveBeenCalledTimes(1);
+    });
+    expect(createPaymentMock.mock.calls[0][1].length).toBeGreaterThanOrEqual(8);
+    await waitFor(() => {
+      expect(getInvoiceMock).toHaveBeenCalledWith(targetInv.id);
+    });
+    await waitFor(() => {
+      expect(within(detailDialog).getByText(/REC-2627-0099/)).toBeInTheDocument();
+    });
+    expect(
+      within(detailDialog).queryByRole('button', { name: /record payment/i }),
+    ).not.toBeInTheDocument();
   });
 });

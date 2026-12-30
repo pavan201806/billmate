@@ -2,12 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { extractApiError } from '../../../lib/apiClient';
+import { useAuthStore } from '../../auth/store/useAuthStore';
 import type { BillingHistoryInvoice } from '../../billing-history/types';
 import { WALK_IN_CUSTOMER } from '../../customers/data/mockCustomers';
 import { useCustomerStore } from '../../customers/store/useCustomerStore';
 import { toPosCustomer } from '../../customers/types';
 import { useProductStore } from '../../products/store/useProductStore';
-import { generateIdempotencyKey, invoicesApi } from '../api/invoicesApi';
+import {
+  generateIdempotencyKey,
+  invoicesApi,
+  type InitialPaymentPayload,
+  type InitialPaymentReceiptDTO,
+} from '../api/invoicesApi';
 import { BillingCartPanel } from '../components/BillingCartPanel';
 import { CheckoutPreviewModal } from '../components/CheckoutPreviewModal';
 import { CustomerSelectorCard } from '../components/CustomerSelectorCard';
@@ -21,6 +27,8 @@ import {
 } from '../utils/billingCalculations';
 
 export function NewBillingPage() {
+  const hasPermission = useAuthStore((s) => s.hasPermission);
+  const canRecordPayment = hasPermission('payments:record');
   const allProducts = useProductStore((s) => s.products);
   const categories = useProductStore((s) => s.categories);
   const isProductsLoading = useProductStore((s) => s.isLoading);
@@ -81,12 +89,15 @@ export function NewBillingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [createdInvoice, setCreatedInvoice] = useState<BillingHistoryInvoice | null>(null);
+  const [initialPaymentReceipt, setInitialPaymentReceipt] =
+    useState<InitialPaymentReceiptDTO | null>(null);
   const [wasReplayed, setWasReplayed] = useState(false);
 
   const resetIdempotencyDraft = () => {
     idempotencyKeyRef.current = null;
     setSubmitError(null);
     setCreatedInvoice(null);
+    setInitialPaymentReceipt(null);
     setWasReplayed(false);
   };
 
@@ -190,7 +201,7 @@ export function NewBillingPage() {
     setIsPreviewOpen(true);
   };
 
-  const handleConfirmCheckout = async () => {
+  const handleConfirmCheckout = async (initialPayment?: InitialPaymentPayload) => {
     if (!paymentMethod || isSubmitting || createdInvoice) return;
     if (!idempotencyKeyRef.current) {
       idempotencyKeyRef.current = generateIdempotencyKey();
@@ -208,10 +219,12 @@ export function NewBillingPage() {
           })),
           discountPaise: parsedDiscountPaise ?? 0,
           paymentMethod,
+          ...(initialPayment ? { initialPayment } : {}),
         },
         idempotencyKeyRef.current,
       );
       setCreatedInvoice(result.invoice);
+      setInitialPaymentReceipt(result.initialPaymentReceipt ?? null);
       setWasReplayed(result.replayed);
       void fetchProducts({
         status: 'ACTIVE',
@@ -233,109 +246,114 @@ export function NewBillingPage() {
   };
 
   return (
-    <PageContainer>
-      <PageHeader
-        title="+ Add Sale"
-        subtitle="Select customer, browse products, and save invoices directly to the ledger"
-        actions={
-          <span className="px-3 py-1 rounded-full bg-light-primary-tint text-light-on-primary-tint font-label text-label-sm whitespace-nowrap">
-            Live Inventory &amp; Invoicing
-          </span>
-        }
-      />
-
-      {/* Accurate persistence note */}
-      <div
-        role="note"
-        className="px-gutter-md py-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-center gap-gutter-sm"
-      >
-        <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
-          info
-        </span>
-        <span className="font-body text-body-sm">
-          <strong>Live billing:</strong> Products, customers, and confirmed invoices persist in the
-          database with atomic stock deduction. Payment-In receipts are recorded separately.
-        </span>
-      </div>
-
-      {/* Main 2-column POS Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter-md lg:gap-gutter-lg pb-20 xl:pb-0 items-start">
-        <div className="xl:col-span-7 flex flex-col gap-gutter-md lg:gap-gutter-lg min-w-0">
-          <CustomerSelectorCard
-            customers={selectableCustomers}
-            walkInCustomer={WALK_IN_CUSTOMER}
-            selectedCustomer={selectedCustomer}
-            onSelectCustomer={(customer) => {
-              setSelectedCustomerId(customer.id);
-              resetIdempotencyDraft();
-            }}
+    <>
+      <div className={isPreviewOpen ? 'print:hidden' : undefined}>
+        <PageContainer>
+          <PageHeader
+            title="+ Add Sale"
+            subtitle="Select customer, browse products, and save invoices directly to the ledger"
+            actions={
+              <span className="px-3 py-1 rounded-full bg-light-primary-tint text-light-on-primary-tint font-label text-label-sm whitespace-nowrap">
+                Live Inventory &amp; Invoicing
+              </span>
+            }
           />
-          <ProductBrowserCard
-            products={activeProducts}
-            cartItems={cartItems}
-            categories={activeCategoryNames}
-            isLoading={isProductsLoading && activeProducts.length === 0}
-            error={productsError}
-            onRetry={() => {
-              void fetchCategories('ACTIVE');
-              void fetchProducts({
-                status: 'ACTIVE',
-                page: 1,
-                limit: 100,
-                sortBy: 'name',
-                sortOrder: 'asc',
-              });
-            }}
-            onAddProduct={handleAddProduct}
-          />
-        </div>
 
-        <div className="xl:col-span-5 min-w-0">
-          <BillingCartPanel
-            selectedCustomer={selectedCustomer}
-            cartItems={cartItems}
-            totals={totals}
-            discountInput={discountInput}
-            discountError={discountError}
-            paymentMethod={paymentMethod}
-            checkoutError={checkoutError}
-            onUpdateQuantity={handleUpdateQuantity}
-            onRemoveItem={handleRemoveItem}
-            onClearCart={handleClearCart}
-            onDiscountChange={(value) => {
-              setDiscountInput(value);
-              resetIdempotencyDraft();
-            }}
-            onSelectPaymentMethod={(method) => {
-              setPaymentMethod(method);
-              setCheckoutError(null);
-              resetIdempotencyDraft();
-            }}
-            onCheckout={handleCheckout}
-          />
-        </div>
-      </div>
+          {/* Accurate persistence note */}
+          <div
+            role="note"
+            className="px-gutter-md py-gutter-sm rounded bg-info-container border border-light-outline-variant text-on-info-container flex items-center gap-gutter-sm"
+          >
+            <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
+              info
+            </span>
+            <span className="font-body text-body-sm">
+              <strong>Live billing:</strong> Products, customers, and confirmed invoices persist in
+              the database with atomic stock deduction. Collect full or partial payments during
+              checkout, or later via Payment-In / Sale Invoices.
+            </span>
+          </div>
 
-      {/* Mobile / Tablet Sticky Quick Cart Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-20 xl:hidden bg-light-surface border-t border-light-outline-variant px-gutter-md py-3 shadow-lg flex items-center justify-between gap-gutter-md">
-        <div className="flex flex-col leading-tight min-w-0">
-          <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-            {totals.totalQuantity} {totals.totalQuantity === 1 ? 'Item' : 'Items'} in cart
-          </span>
-          <span className="font-headline text-headline-sm text-light-primary tabular-nums">
-            {formatPaiseToINR(totals.grandTotalPaise)}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={scrollToCart}
-          className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md whitespace-nowrap shrink-0"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            shopping_cart
-          </span>
-          <span>View Cart</span>
-        </button>
+          {/* Main 2-column POS Workspace */}
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter-md lg:gap-gutter-lg pb-20 xl:pb-0 items-start">
+            <div className="xl:col-span-7 flex flex-col gap-gutter-md lg:gap-gutter-lg min-w-0">
+              <CustomerSelectorCard
+                customers={selectableCustomers}
+                walkInCustomer={WALK_IN_CUSTOMER}
+                selectedCustomer={selectedCustomer}
+                onSelectCustomer={(customer) => {
+                  setSelectedCustomerId(customer.id);
+                  resetIdempotencyDraft();
+                }}
+              />
+              <ProductBrowserCard
+                products={activeProducts}
+                cartItems={cartItems}
+                categories={activeCategoryNames}
+                isLoading={isProductsLoading && activeProducts.length === 0}
+                error={productsError}
+                onRetry={() => {
+                  void fetchCategories('ACTIVE');
+                  void fetchProducts({
+                    status: 'ACTIVE',
+                    page: 1,
+                    limit: 100,
+                    sortBy: 'name',
+                    sortOrder: 'asc',
+                  });
+                }}
+                onAddProduct={handleAddProduct}
+              />
+            </div>
+
+            <div className="xl:col-span-5 min-w-0">
+              <BillingCartPanel
+                selectedCustomer={selectedCustomer}
+                cartItems={cartItems}
+                totals={totals}
+                discountInput={discountInput}
+                discountError={discountError}
+                paymentMethod={paymentMethod}
+                checkoutError={checkoutError}
+                onUpdateQuantity={handleUpdateQuantity}
+                onRemoveItem={handleRemoveItem}
+                onClearCart={handleClearCart}
+                onDiscountChange={(value) => {
+                  setDiscountInput(value);
+                  resetIdempotencyDraft();
+                }}
+                onSelectPaymentMethod={(method) => {
+                  setPaymentMethod(method);
+                  setCheckoutError(null);
+                  resetIdempotencyDraft();
+                }}
+                onCheckout={handleCheckout}
+              />
+            </div>
+          </div>
+
+          {/* Mobile / Tablet Sticky Quick Cart Bar */}
+          <div className="fixed inset-x-0 bottom-0 z-20 xl:hidden bg-light-surface border-t border-light-outline-variant px-gutter-md py-3 shadow-lg flex items-center justify-between gap-gutter-md">
+            <div className="flex flex-col leading-tight min-w-0">
+              <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                {totals.totalQuantity} {totals.totalQuantity === 1 ? 'Item' : 'Items'} in cart
+              </span>
+              <span className="font-headline text-headline-sm text-light-primary tabular-nums">
+                {formatPaiseToINR(totals.grandTotalPaise)}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={scrollToCart}
+              className="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded bg-light-primary-container text-light-on-primary-container hover:bg-light-primary font-label text-label-md whitespace-nowrap shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                shopping_cart
+              </span>
+              <span>View Cart</span>
+            </button>
+          </div>
+        </PageContainer>
       </div>
 
       {paymentMethod && (
@@ -345,12 +363,18 @@ export function NewBillingPage() {
           items={cartItems}
           totals={totals}
           paymentMethod={paymentMethod}
+          canRecordPayment={canRecordPayment}
           isSubmitting={isSubmitting}
           submitError={submitError}
           createdInvoice={createdInvoice}
+          initialPaymentReceipt={initialPaymentReceipt}
           replayed={wasReplayed}
-          onConfirmCheckout={() => {
-            void handleConfirmCheckout();
+          onConfirmCheckout={(initialPayment) => {
+            void handleConfirmCheckout(initialPayment);
+          }}
+          onPaymentDraftChange={() => {
+            idempotencyKeyRef.current = null;
+            setSubmitError(null);
           }}
           onNewBill={handleStartNewBill}
           onClose={() => {
@@ -362,6 +386,6 @@ export function NewBillingPage() {
           }}
         />
       )}
-    </PageContainer>
+    </>
   );
 }

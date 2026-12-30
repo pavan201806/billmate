@@ -163,6 +163,7 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
 
   const invoicesDeps: InvoicesRouterDeps = {
     ...options.invoices,
+    paymentsRepo: options.invoices?.paymentsRepo ?? options.payments?.repo,
     authRepo: options.invoices?.authRepo ?? options.auth?.repo,
     allowedOriginsProvider: options.invoices?.allowedOriginsProvider ?? allowedOriginsProvider,
   };

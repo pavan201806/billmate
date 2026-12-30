@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/router';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
 import { invoicesApi } from '../features/billing/api/invoicesApi';
+import type { PermissionCode } from '../types/auth';
 import { INITIAL_CUSTOMERS } from '../features/customers/data/mockCustomers';
 import { useCustomerStore } from '../features/customers/store/useCustomerStore';
 import { productsApi } from '../features/products/api/productsApi';
@@ -68,7 +69,9 @@ vi.mock('../features/products/api/productsApi', () => ({
   },
 }));
 
-const renderPos = () => {
+const renderPos = (
+  permissions: PermissionCode[] = ['billing:create', 'billing:view_history', 'payments:record'],
+) => {
   useAuthStore.setState({
     isInitialized: true,
     isAuthenticated: true,
@@ -88,7 +91,7 @@ const renderPos = () => {
       status: 'ACTIVE',
     },
     role: { key: 'BILLING', name: 'Billing Staff' },
-    permissions: ['billing:create', 'billing:view_history', 'payments:record'],
+    permissions,
     session: {
       id: 's1',
       deviceLabel: 'Counter 1',
@@ -108,6 +111,7 @@ const renderPos = () => {
 describe('New Billing (POS) Screen', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(invoicesApi.createInvoice).mockReset();
     resetAuthStoreForTests();
     useCustomerStore.getState().resetCustomers();
     useProductStore.getState().resetProducts();
@@ -294,9 +298,254 @@ describe('New Billing (POS) Screen', () => {
       expect(listProductsMock.mock.calls.length).toBeGreaterThan(callsBeforeSubmit);
     });
 
-    await user.click(within(dialog).getByRole('button', { name: /start new bill/i }));
+    await user.click(within(dialog).getByRole('button', { name: /start new sale/i }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText(/your cart is empty/i)).toBeInTheDocument();
+  });
+
+  it('supports atomic Paid in Full checkout and displays receipt number and print button', async () => {
+    const createMock = vi.mocked(invoicesApi.createInvoice);
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+
+    createMock.mockResolvedValueOnce({
+      replayed: false,
+      invoice: {
+        id: 'inv-paid-1',
+        invoiceNumber: 'INV-2627-0010',
+        customerId: 'WALK-IN',
+        customerCode: 'WALK-IN',
+        customerName: 'Walk-in Customer',
+        customerPhone: '—',
+        customerType: 'Walk-in',
+        invoiceDate: '2026-12-28T11:00:00.000Z',
+        items: [
+          {
+            productId: INITIAL_PRODUCTS[0].id,
+            productName: 'Gold Drop Refined Oil 15 kg',
+            sku: 'OIL-GD15',
+            unit: 'Tin',
+            quantity: 1,
+            unitPricePaise: 240000,
+            taxRatePercent: 5,
+            lineSubtotalPaise: 240000,
+            lineTaxPaise: 12000,
+          },
+        ],
+        subtotalPaise: 240000,
+        discountPaise: 0,
+        taxPaise: 12000,
+        grandTotalPaise: 252000,
+        amountPaidPaise: 252000,
+        balanceDuePaise: 0,
+        paymentMethod: 'UPI',
+        paymentStatus: 'Paid',
+        invoiceStatus: 'Active',
+        createdBy: 'Suresh Kumar',
+      },
+      initialPaymentReceipt: {
+        id: 'pay-1',
+        receiptReference: 'REC-2627-0010',
+        amountPaise: 252000,
+        paymentMethod: 'UPI',
+        paymentDate: '2026-12-28',
+        transactionReference: 'UTR-123456',
+      },
+    });
+
+    const user = userEvent.setup();
+    renderPos();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+    );
+    await user.click(screen.getByRole('button', { name: /^checkout$/i }));
+
+    const dialog = screen.getByRole('dialog', { name: /bill review & checkout preview/i });
+    await user.click(within(dialog).getByRole('radio', { name: /paid in full/i }));
+    await user.click(within(dialog).getByRole('radio', { name: /upi/i }));
+    await user.type(within(dialog).getByLabelText(/transaction reference/i), 'UTR-123456');
+
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByText(/invoice saved successfully/i)).toBeInTheDocument();
+    });
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(createMock.mock.calls[0][0].initialPayment).toMatchObject({
+      amountPaise: 252000,
+      paymentMethod: 'UPI',
+      transactionReference: 'UTR-123456',
+    });
+    expect(within(dialog).getByTestId('checkout-receipt-ref')).toHaveTextContent('REC-2627-0010');
+    expect(within(dialog).getByTestId('checkout-balance-due')).toHaveTextContent('₹0');
+    expect(within(dialog).getAllByText('Paid').length).toBeGreaterThanOrEqual(1);
+
+    await user.click(within(dialog).getByRole('button', { name: /print invoice/i }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+  });
+
+  it('validates Partial Payment amount and sends exact initialPayment paise', async () => {
+    const createMock = vi.mocked(invoicesApi.createInvoice);
+    createMock.mockResolvedValueOnce({
+      replayed: false,
+      invoice: {
+        id: 'inv-part-1',
+        invoiceNumber: 'INV-2627-0011',
+        customerId: 'WALK-IN',
+        customerCode: 'WALK-IN',
+        customerName: 'Walk-in Customer',
+        customerPhone: '—',
+        customerType: 'Walk-in',
+        invoiceDate: '2026-12-28T11:00:00.000Z',
+        items: [
+          {
+            productId: INITIAL_PRODUCTS[0].id,
+            productName: 'Gold Drop Refined Oil 15 kg',
+            sku: 'OIL-GD15',
+            unit: 'Tin',
+            quantity: 1,
+            unitPricePaise: 240000,
+            taxRatePercent: 5,
+            lineSubtotalPaise: 240000,
+            lineTaxPaise: 12000,
+          },
+        ],
+        subtotalPaise: 240000,
+        discountPaise: 0,
+        taxPaise: 12000,
+        grandTotalPaise: 252000,
+        amountPaidPaise: 100000,
+        balanceDuePaise: 152000,
+        paymentMethod: 'Cash',
+        paymentStatus: 'Partial',
+        invoiceStatus: 'Active',
+        createdBy: 'Suresh Kumar',
+      },
+      initialPaymentReceipt: {
+        id: 'pay-2',
+        receiptReference: 'REC-2627-0011',
+        amountPaise: 100000,
+        paymentMethod: 'Cash',
+        paymentDate: '2026-12-28',
+      },
+    });
+
+    const user = userEvent.setup();
+    renderPos();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+    );
+    await user.click(screen.getByRole('button', { name: /^checkout$/i }));
+
+    const dialog = screen.getByRole('dialog', { name: /bill review & checkout preview/i });
+    await user.click(within(dialog).getByRole('radio', { name: /partial payment/i }));
+
+    // Empty amount rejected (clear the 50% auto-fill first)
+    const amountInput = within(dialog).getByLabelText(/amount received/i);
+    await user.clear(amountInput);
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/enter a valid received amount/i);
+    expect(createMock).not.toHaveBeenCalled();
+
+    // Amount exceeding grand total rejected
+    await user.type(amountInput, '3000');
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/cannot exceed/i);
+    expect(createMock).not.toHaveBeenCalled();
+
+    // Valid partial payment
+    await user.clear(amountInput);
+    await user.type(amountInput, '1000');
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+
+    await waitFor(() => {
+      expect(within(dialog).getByText(/invoice saved successfully/i)).toBeInTheDocument();
+    });
+    expect(createMock.mock.calls[0][0].initialPayment?.amountPaise).toBe(100000);
+    expect(within(dialog).getByTestId('checkout-receipt-ref')).toHaveTextContent('REC-2627-0011');
+    expect(within(dialog).getAllByText('Partial').length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getByTestId('checkout-balance-due')).toHaveTextContent('₹1,520');
+  });
+
+  it('locks checkout to Unpaid when staff lacks payments:record permission', async () => {
+    const createMock = vi.mocked(invoicesApi.createInvoice);
+    createMock.mockResolvedValueOnce({
+      replayed: false,
+      invoice: {
+        id: 'inv-nopay-1',
+        invoiceNumber: 'INV-2627-0012',
+        customerId: 'WALK-IN',
+        customerCode: 'WALK-IN',
+        customerName: 'Walk-in Customer',
+        customerPhone: '—',
+        customerType: 'Walk-in',
+        invoiceDate: '2026-12-28T11:00:00.000Z',
+        items: [
+          {
+            productId: INITIAL_PRODUCTS[0].id,
+            productName: 'Gold Drop Refined Oil 15 kg',
+            sku: 'OIL-GD15',
+            unit: 'Tin',
+            quantity: 1,
+            unitPricePaise: 240000,
+            taxRatePercent: 5,
+            lineSubtotalPaise: 240000,
+            lineTaxPaise: 12000,
+          },
+        ],
+        subtotalPaise: 240000,
+        discountPaise: 0,
+        taxPaise: 12000,
+        grandTotalPaise: 252000,
+        amountPaidPaise: 0,
+        balanceDuePaise: 252000,
+        paymentMethod: 'Cash',
+        paymentStatus: 'Pending',
+        invoiceStatus: 'Active',
+        createdBy: 'Suresh Kumar',
+      },
+    });
+
+    const user = userEvent.setup();
+    renderPos(['billing:create', 'billing:view_history']);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+      ).toBeInTheDocument();
+    });
+
+    await user.click(
+      screen.getByRole('button', { name: /add gold drop refined oil 15 kg to cart/i }),
+    );
+    await user.click(screen.getByRole('button', { name: /^checkout$/i }));
+
+    const dialog = screen.getByRole('dialog', { name: /bill review & checkout preview/i });
+    expect(within(dialog).queryByRole('radio', { name: /paid in full/i })).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole('radio', { name: /partial payment/i }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/payment-in permission/i)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: /confirm & save invoice/i }));
+    await waitFor(() => {
+      expect(within(dialog).getByText(/invoice saved successfully/i)).toBeInTheDocument();
+    });
+    expect(createMock.mock.calls[0][0].initialPayment).toBeUndefined();
   });
 
   it('generates a new Idempotency-Key when checkout draft is edited after an error', async () => {

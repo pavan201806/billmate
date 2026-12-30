@@ -106,6 +106,32 @@ export interface InvoiceListResponse {
   summary: BillingHistorySummary;
 }
 
+export interface InitialPaymentPayload {
+  amountPaise: number;
+  paymentMethod: PaymentMethod;
+  paymentDate: string;
+  transactionReference?: string;
+  notes?: string;
+}
+
+export interface InitialPaymentReceiptDTO {
+  id: string;
+  receiptReference: string;
+  amountPaise: number;
+  paymentMethod: PaymentMethod;
+  paymentDate: string;
+  transactionReference?: string;
+}
+
+interface BackendInitialPaymentReceiptDTO {
+  id: string;
+  receiptReference: string;
+  amountPaise: number;
+  paymentMethod: BackendInvoicePaymentMethod;
+  paymentDate: string;
+  transactionReference?: string;
+}
+
 export interface CreateInvoicePayload {
   customerId: string | null;
   items: Array<{
@@ -115,10 +141,12 @@ export interface CreateInvoicePayload {
   }>;
   discountPaise: number;
   paymentMethod: PaymentMethod;
+  initialPayment?: InitialPaymentPayload;
 }
 
 export interface CreateInvoiceResult {
   invoice: BillingHistoryInvoice;
+  initialPaymentReceipt?: InitialPaymentReceiptDTO;
   replayed: boolean;
 }
 
@@ -266,13 +294,30 @@ export const invoicesApi = {
     payload: CreateInvoicePayload,
     idempotencyKey: string,
   ): Promise<CreateInvoiceResult> {
-    const res = await apiClient.post<ApiSuccess<BackendInvoiceDTO>>(
+    const res = await apiClient.post<
+      ApiSuccess<BackendInvoiceDTO & { initialPaymentReceipt?: BackendInitialPaymentReceiptDTO }>
+    >(
       '/invoices',
       {
         customerId: payload.customerId,
         items: payload.items,
         discountPaise: payload.discountPaise,
         paymentMethod: toBackendPaymentMethod(payload.paymentMethod),
+        ...(payload.initialPayment
+          ? {
+              initialPayment: {
+                amountPaise: payload.initialPayment.amountPaise,
+                paymentMethod: toBackendPaymentMethod(payload.initialPayment.paymentMethod),
+                paymentDate: payload.initialPayment.paymentDate,
+                ...(payload.initialPayment.transactionReference?.trim()
+                  ? { transactionReference: payload.initialPayment.transactionReference.trim() }
+                  : {}),
+                ...(payload.initialPayment.notes?.trim()
+                  ? { notes: payload.initialPayment.notes.trim() }
+                  : {}),
+              },
+            }
+          : {}),
       },
       {
         headers: {
@@ -281,8 +326,23 @@ export const invoicesApi = {
       },
     );
     const replayedHeader = res.headers?.['x-idempotent-replay'];
+    const rawReceipt = res.data.data.initialPaymentReceipt;
     return {
       invoice: mapBackendInvoiceToUi(res.data.data),
+      ...(rawReceipt
+        ? {
+            initialPaymentReceipt: {
+              id: rawReceipt.id,
+              receiptReference: rawReceipt.receiptReference,
+              amountPaise: rawReceipt.amountPaise,
+              paymentMethod: toUiPaymentMethod(rawReceipt.paymentMethod),
+              paymentDate: rawReceipt.paymentDate,
+              ...(rawReceipt.transactionReference
+                ? { transactionReference: rawReceipt.transactionReference }
+                : {}),
+            },
+          }
+        : {}),
       replayed: replayedHeader === 'true',
     };
   },

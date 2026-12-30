@@ -19,6 +19,14 @@ import {
 import { hasPermission } from '../auth/auth.constants';
 import { mongooseAuthRepository, type AuthRepository } from '../auth/auth.repository';
 import {
+  mongoosePaymentsRepository,
+  type PaymentsRepository,
+} from '../payments/payments.repository';
+import {
+  recordInitialPaymentInSession,
+  type InitialPaymentReceiptDTO,
+} from '../payments/payments.service';
+import {
   mongooseInvoicesRepository,
   type InvoiceCustomerSnapshotDTO,
   type InvoiceDTO,
@@ -45,6 +53,7 @@ export interface ListInvoicesResponse {
 
 export interface InvoicesServiceDeps {
   repo?: InvoicesRepository;
+  paymentsRepo?: PaymentsRepository;
   authRepo?: AuthRepository;
   counterService?: CounterService;
   idempotencyService?: IdempotencyService;
@@ -91,6 +100,7 @@ const toInvoiceDTO = (record: InvoiceRecord): InvoiceDTO => ({
 
 export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
   const repo = deps.repo ?? mongooseInvoicesRepository;
+  const paymentsRepo = deps.paymentsRepo ?? mongoosePaymentsRepository;
   const authRepo = deps.authRepo ?? mongooseAuthRepository;
   const counters = deps.counterService ?? defaultCounterService;
   const idempotency = deps.idempotencyService ?? defaultIdempotencyService;
@@ -126,7 +136,19 @@ export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
       input: CreateInvoiceBody,
       idempotencyKey: string,
       ipAddress: string,
-    ): Promise<{ invoice: InvoiceDTO; replayed: boolean; statusCode: number }> {
+    ): Promise<{
+      invoice: InvoiceDTO & { initialPaymentReceipt?: InitialPaymentReceiptDTO };
+      replayed: boolean;
+      statusCode: number;
+    }> {
+      // Enforce strict RBAC separation: billing:create alone cannot record payments.
+      if (input.initialPayment && !hasPermission(auth.permissions, 'payments:record')) {
+        throw AppError.forbidden(
+          'PERMISSION_DENIED',
+          'You do not have permission to record payments during checkout.',
+        );
+      }
+
       // Reject duplicate product lines so overrides or quantities cannot silently conflict.
       const seenProductIds = new Set<string>();
       for (const item of input.items) {
@@ -152,6 +174,17 @@ export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
           items: input.items,
           discountPaise: input.discountPaise,
           paymentMethod: input.paymentMethod,
+          ...(input.initialPayment
+            ? {
+                initialPayment: {
+                  amountPaise: input.initialPayment.amountPaise,
+                  paymentMethod: input.initialPayment.paymentMethod,
+                  paymentDate: input.initialPayment.paymentDate,
+                  transactionReference: input.initialPayment.transactionReference ?? '',
+                  notes: input.initialPayment.notes ?? '',
+                },
+              }
+            : {}),
         },
         handler: async (session) => {
           const now = nowFn();
@@ -255,6 +288,23 @@ export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
             input.discountPaise,
           );
 
+          // 3b. Validate optional initial payment against authoritative server-calculated total
+          //     BEFORE deducting inventory or allocating sequential document numbers.
+          if (input.initialPayment) {
+            if (input.initialPayment.amountPaise <= 0) {
+              throw AppError.badRequest(
+                'INVALID_PAYMENT_AMOUNT',
+                'Initial payment amount must be greater than zero.',
+              );
+            }
+            if (input.initialPayment.amountPaise > totals.grandTotalPaise) {
+              throw AppError.badRequest(
+                'PAYMENT_EXCEEDS_TOTAL',
+                `Initial payment (${input.initialPayment.amountPaise} paise) cannot exceed the invoice grand total (${totals.grandTotalPaise} paise).`,
+              );
+            }
+          }
+
           // 4. Conditional atomic stock deduction inside the same transaction.
           const stockAfterByProductId = new Map<string, number>();
           for (const line of resolvedLines) {
@@ -336,6 +386,54 @@ export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
           }));
           await repo.createStockMovements(auth.businessId, movements, session);
 
+          // 6b. Optionally record initial payment atomically inside the SAME transaction.
+          let invoiceResultDTO = toInvoiceDTO(created);
+          let initialPaymentReceipt: InitialPaymentReceiptDTO | undefined;
+          if (input.initialPayment) {
+            const paid = await recordInitialPaymentInSession({
+              paymentsRepo,
+              counters,
+              businessId: auth.businessId,
+              actorUserId: auth.userId,
+              recordedByName: createdByName,
+              ipAddress,
+              now,
+              fyPeriod,
+              invoice: {
+                id: created.id,
+                invoiceNumber: created.invoiceNumber,
+                customerId: created.customerId,
+                customerSnapshot: {
+                  customerCode: created.customerSnapshot.customerCode,
+                  name: created.customerSnapshot.name,
+                  phone: created.customerSnapshot.phone,
+                  customerType: created.customerSnapshot.customerType,
+                  ...(created.customerSnapshot.beatId
+                    ? { beatId: created.customerSnapshot.beatId }
+                    : {}),
+                  ...(created.customerSnapshot.beatCode
+                    ? { beatCode: created.customerSnapshot.beatCode }
+                    : {}),
+                  ...(created.customerSnapshot.beatName
+                    ? { beatName: created.customerSnapshot.beatName }
+                    : {}),
+                },
+                grandTotalPaise: created.grandTotalPaise,
+                amountPaidPaise: created.amountPaidPaise,
+                returnedCreditPaise: created.returnedCreditPaise,
+              },
+              initialPayment: input.initialPayment,
+              session,
+            });
+            invoiceResultDTO = {
+              ...invoiceResultDTO,
+              amountPaidPaise: paid.amountPaidPaise,
+              effectiveBalanceDuePaise: paid.effectiveBalanceDuePaise,
+              paymentStatus: paid.paymentStatus,
+            };
+            initialPaymentReceipt = paid.receipt;
+          }
+
           // 7. Write immutable audit log inside the same transaction.
           await repo.createAuditLog(
             {
@@ -352,6 +450,8 @@ export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
                 itemCount: created.items.length,
                 grandTotalPaise: created.grandTotalPaise,
                 paymentMethod: created.initialPaymentMethod,
+                initialPaymentAmountPaise: initialPaymentReceipt?.amountPaise ?? 0,
+                initialPaymentReceipt: initialPaymentReceipt?.receiptReference ?? null,
                 priceOverrides: invoiceItems
                   .filter((i) => i.priceOverriddenBy)
                   .map((i) => ({
@@ -367,13 +467,18 @@ export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
 
           return {
             statusCode: 201,
-            body: toInvoiceDTO(created) as unknown as Record<string, unknown>,
+            body: {
+              ...invoiceResultDTO,
+              ...(initialPaymentReceipt ? { initialPaymentReceipt } : {}),
+            } as unknown as Record<string, unknown>,
           };
         },
       });
 
       return {
-        invoice: execResult.body as unknown as InvoiceDTO,
+        invoice: execResult.body as unknown as InvoiceDTO & {
+          initialPaymentReceipt?: InitialPaymentReceiptDTO;
+        },
         replayed: execResult.replayed,
         statusCode: execResult.replayed ? 200 : execResult.statusCode,
       };

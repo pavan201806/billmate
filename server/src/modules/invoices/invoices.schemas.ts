@@ -64,6 +64,18 @@ export const createInvoiceItemSchema = z.object({
   overrideUnitPricePaise: safeNonNegativeInt('Override unit price').optional(),
 });
 
+export const initialPaymentSchema = z.object({
+  amountPaise: safePositiveInt('Initial payment amount'),
+  paymentMethod: z.enum(INVOICE_PAYMENT_METHODS),
+  paymentDate: dateKeySchema,
+  transactionReference: z
+    .string()
+    .trim()
+    .max(80, 'Transaction reference cannot exceed 80 characters.')
+    .optional(),
+  notes: z.string().trim().max(300, 'Notes cannot exceed 300 characters.').optional(),
+});
+
 export const createInvoiceSchema = z.object({
   // null represents Walk-in Customer (no persistent customers row required).
   customerId: objectIdSchema.nullable().default(null),
@@ -73,6 +85,7 @@ export const createInvoiceSchema = z.object({
     .max(200, 'Invoice cannot exceed 200 line items.'),
   discountPaise: safeNonNegativeInt('Discount').default(0),
   paymentMethod: z.enum(INVOICE_PAYMENT_METHODS),
+  initialPayment: initialPaymentSchema.optional(),
 });
 
 export const cancelInvoiceSchema = z.object({
@@ -80,5 +93,6 @@ export const cancelInvoiceSchema = z.object({
 });
 
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;
+export type InitialPaymentInput = z.infer<typeof initialPaymentSchema>;
 export type CreateInvoiceBody = z.infer<typeof createInvoiceSchema>;
 export type CancelInvoiceBody = z.infer<typeof cancelInvoiceSchema>;

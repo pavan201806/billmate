@@ -769,7 +769,14 @@ export function BillingHistoryPage() {
         </PageContainer>
       </div>
 
-      <InvoiceDetailModal invoice={selectedInvoice} onClose={() => setSelectedInvoice(null)} />
+      <InvoiceDetailModal
+        invoice={selectedInvoice}
+        onClose={() => setSelectedInvoice(null)}
+        onPaymentRecorded={(updated) => {
+          setSelectedInvoice(updated);
+          setReloadToken((n) => n + 1);
+        }}
+      />
     </>
   );
 }

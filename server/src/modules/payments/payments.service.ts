@@ -72,13 +72,183 @@ const toPaymentDTO = (record: PaymentRecord): PaymentDTO => ({
   createdAt: record.createdAt,
 });
 
-const derivePaymentStatus = (
+export const derivePaymentStatus = (
   amountPaidPaise: number,
   effectiveBalanceDuePaise: number,
 ): InvoicePaymentStatus => {
   if (effectiveBalanceDuePaise <= 0) return 'PAID';
   if (amountPaidPaise > 0) return 'PARTIAL';
   return 'PENDING';
+};
+
+export interface InitialPaymentReceiptDTO {
+  id: string;
+  receiptReference: string;
+  amountPaise: number;
+  paymentMethod: CreatePaymentBody['paymentMethod'];
+  paymentDate: string;
+  transactionReference?: string;
+}
+
+/**
+ * Transaction-aware helper shared with `invoices.service.ts` to record an initial
+ * payment against a newly created invoice inside the caller's existing MongoDB session.
+ * Never opens a nested transaction or separate idempotency lease.
+ */
+export const recordInitialPaymentInSession = async (params: {
+  paymentsRepo: PaymentsRepository;
+  counters: CounterService;
+  businessId: string;
+  actorUserId: string;
+  recordedByName: string;
+  ipAddress: string;
+  now: Date;
+  fyPeriod: string;
+  invoice: {
+    id: string;
+    invoiceNumber: string;
+    customerId: string | null;
+    customerSnapshot: PaymentInvoiceSnapshot['customerSnapshot'];
+    grandTotalPaise: number;
+    amountPaidPaise: number;
+    returnedCreditPaise: number;
+  };
+  initialPayment: {
+    amountPaise: number;
+    paymentMethod: CreatePaymentBody['paymentMethod'];
+    paymentDate: string;
+    transactionReference?: string;
+    notes?: string;
+  };
+  session: Parameters<PaymentsRepository['createPayment']>[2];
+}): Promise<{
+  receipt: InitialPaymentReceiptDTO;
+  amountPaidPaise: number;
+  effectiveBalanceDuePaise: number;
+  paymentStatus: InvoicePaymentStatus;
+}> => {
+  const {
+    paymentsRepo,
+    counters,
+    businessId,
+    actorUserId,
+    recordedByName,
+    ipAddress,
+    now,
+    fyPeriod,
+    invoice,
+    initialPayment,
+    session,
+  } = params;
+
+  const effectiveCollectible = Math.max(0, invoice.grandTotalPaise - invoice.returnedCreditPaise);
+  if (effectiveCollectible <= 0) {
+    throw AppError.conflict(
+      'INVOICE_ALREADY_PAID',
+      `Invoice ${invoice.invoiceNumber} has no balance due.`,
+    );
+  }
+  if (initialPayment.amountPaise <= 0) {
+    throw AppError.badRequest(
+      'INVALID_PAYMENT_AMOUNT',
+      'Initial payment amount must be greater than zero.',
+    );
+  }
+  if (initialPayment.amountPaise > effectiveCollectible) {
+    throw AppError.badRequest(
+      'PAYMENT_EXCEEDS_TOTAL',
+      `Initial payment (${initialPayment.amountPaise} paise) cannot exceed the invoice grand total (${effectiveCollectible} paise).`,
+    );
+  }
+
+  const nextAmountPaidPaise = initialPayment.amountPaise;
+  const nextEffectiveBalanceDuePaise = Math.max(0, effectiveCollectible - nextAmountPaidPaise);
+  const nextPaymentStatus = derivePaymentStatus(nextAmountPaidPaise, nextEffectiveBalanceDuePaise);
+
+  const { seq } = await counters.nextSequence(businessId, 'PAYMENT', {
+    period: fyPeriod,
+    session,
+  });
+  const receiptReference = formatDocumentReference('REC', fyPeriod, seq, 4);
+
+  const paymentBase = await paymentsRepo.createPayment(
+    businessId,
+    {
+      receiptReference,
+      customerId: invoice.customerId,
+      customerSnapshot: invoice.customerSnapshot,
+      amountPaise: initialPayment.amountPaise,
+      paymentMethod: initialPayment.paymentMethod,
+      paymentDate: initialPayment.paymentDate,
+      paidAt: now,
+      transactionReference: initialPayment.transactionReference,
+      notes: initialPayment.notes,
+      recordedBy: actorUserId,
+      recordedByName,
+    },
+    session,
+  );
+
+  await paymentsRepo.createAllocations(
+    businessId,
+    paymentBase.id,
+    [{ invoiceId: invoice.id, allocatedAmountPaise: initialPayment.amountPaise }],
+    session,
+  );
+
+  const updated = await paymentsRepo.updateInvoicePaymentSummaryAtomic(
+    businessId,
+    invoice.id,
+    invoice.amountPaidPaise,
+    invoice.returnedCreditPaise,
+    nextAmountPaidPaise,
+    nextEffectiveBalanceDuePaise,
+    nextPaymentStatus,
+    session,
+  );
+  if (!updated) {
+    throw AppError.conflict(
+      'CONCURRENT_PAYMENT_CONFLICT',
+      `Invoice ${invoice.invoiceNumber} changed while recording initial payment.`,
+    );
+  }
+
+  await paymentsRepo.createAuditLog(
+    {
+      businessId,
+      staffUserId: actorUserId,
+      category: 'PAYMENT',
+      action: 'PAYMENT_RECORDED',
+      entityType: 'Payment',
+      entityId: paymentBase.id,
+      details: `Recorded initial checkout payment ${receiptReference} (${initialPayment.amountPaise} paise) via ${initialPayment.paymentMethod} for ${invoice.invoiceNumber}.`,
+      metadata: {
+        receiptReference,
+        amountPaise: initialPayment.amountPaise,
+        paymentMethod: initialPayment.paymentMethod,
+        invoiceNumbers: [invoice.invoiceNumber],
+        source: 'atomic_checkout',
+      },
+      ipAddress,
+    },
+    session,
+  );
+
+  return {
+    receipt: {
+      id: paymentBase.id,
+      receiptReference,
+      amountPaise: initialPayment.amountPaise,
+      paymentMethod: initialPayment.paymentMethod,
+      paymentDate: initialPayment.paymentDate,
+      ...(initialPayment.transactionReference
+        ? { transactionReference: initialPayment.transactionReference }
+        : {}),
+    },
+    amountPaidPaise: updated.amountPaidPaise,
+    effectiveBalanceDuePaise: updated.effectiveBalanceDuePaise,
+    paymentStatus: updated.paymentStatus,
+  };
 };
 
 export const createPaymentsService = (deps: PaymentsServiceDeps = {}) => {
