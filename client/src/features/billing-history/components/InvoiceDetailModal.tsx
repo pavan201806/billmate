@@ -9,6 +9,7 @@ import { RecordPaymentModal } from '../../payments/components/RecordPaymentModal
 import type { RecordPaymentInput } from '../../payments/types';
 import type { BillingHistoryInvoice } from '../types';
 import { formatInvoiceDateTime } from '../utils/billingHistoryUtils';
+import { PrintableInvoiceReceipt } from './PrintableInvoiceReceipt';
 
 interface InvoiceDetailModalProps {
   invoice: BillingHistoryInvoice | null;
@@ -154,7 +155,7 @@ export function InvoiceDetailModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-light-on-surface/50 print:static print:bg-white print:p-0"
+        className="fixed inset-0 z-50 flex items-center justify-center p-gutter-md bg-light-on-surface/50 print:hidden"
         onClick={onClose}
       >
         <div
@@ -162,7 +163,7 @@ export function InvoiceDetailModal({
           aria-modal="true"
           aria-labelledby="invoice-detail-title"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-light-surface border border-light-outline-variant rounded-lg shadow-lg p-gutter-lg flex flex-col gap-gutter-md print:max-h-none print:shadow-none print:border-0"
+          className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-light-surface border border-light-outline-variant rounded-lg shadow-lg p-gutter-lg flex flex-col gap-gutter-md"
         >
           {/* Header */}
           <div className="flex items-start justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-sm">
@@ -420,6 +421,8 @@ export function InvoiceDetailModal({
           </div>
         </div>
       </div>
+
+      <PrintableInvoiceReceipt invoice={displayInvoice} business={business} />
 
       <RecordPaymentModal
         invoice={isRecordPaymentOpen ? displayInvoice : null}

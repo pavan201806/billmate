@@ -29,6 +29,11 @@ export interface AuthBusiness {
   name: string;
   code: string;
   status: 'ACTIVE' | 'SUSPENDED';
+  phone?: string;
+  legalName?: string;
+  gstin?: string;
+  address?: string;
+  printerPaperWidth?: '58mm' | '80mm' | 'A4';
 }
 
 export interface AuthRole {

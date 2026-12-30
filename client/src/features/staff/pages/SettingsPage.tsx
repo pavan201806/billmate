@@ -96,6 +96,20 @@ export function SettingsPage() {
         },
       });
       setBizData(updated);
+      const currentBusiness = useAuthStore.getState().business;
+      if (currentBusiness && currentBusiness.id === updated.id) {
+        useAuthStore.setState({
+          business: {
+            ...currentBusiness,
+            name: updated.name,
+            phone: updated.phone,
+            legalName: updated.settings.legalName,
+            gstin: updated.settings.gstin,
+            address: updated.settings.address,
+            printerPaperWidth: updated.settings.printerPaperWidth,
+          },
+        });
+      }
       setFeedback({ variant: 'success', text: 'Business settings saved to the database.' });
     } catch (err) {
       setFeedback({ variant: 'error', text: extractApiError(err).message });

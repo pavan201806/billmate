@@ -32,6 +32,7 @@ export interface BillingHistoryInvoice {
   customerCode: string;
   customerName: string;
   customerPhone: string;
+  customerGstin?: string;
   customerType: CustomerType | 'Walk-in';
   beatId?: string;
   beatCode?: string;

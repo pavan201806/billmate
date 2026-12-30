@@ -235,6 +235,7 @@ export const mapBackendInvoiceToUi = (dto: BackendInvoiceDTO): BillingHistoryInv
     customerCode: dto.customerSnapshot.customerCode,
     customerName: dto.customerSnapshot.name,
     customerPhone: dto.customerSnapshot.phone,
+    ...(dto.customerSnapshot.gstin ? { customerGstin: dto.customerSnapshot.gstin } : {}),
     customerType: toUiCustomerType(dto.customerSnapshot.customerType),
     ...(dto.customerSnapshot.beatId ? { beatId: dto.customerSnapshot.beatId } : {}),
     ...(dto.customerSnapshot.beatCode ? { beatCode: dto.customerSnapshot.beatCode } : {}),
