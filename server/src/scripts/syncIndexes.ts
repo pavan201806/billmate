@@ -9,6 +9,7 @@ import { connectDatabase, disconnectDatabase } from '../database/mongoose';
 // Ensure all registered models are imported before inspecting indexes.
 import {
   AuditLog,
+  Beat,
   Business,
   Counter,
   CreditAdjustment,
@@ -40,6 +41,7 @@ const REGISTERED_MODELS: mongoose.Model<unknown>[] = [
   AuditLog as unknown as mongoose.Model<unknown>,
   Counter as unknown as mongoose.Model<unknown>,
   IdempotencyKey as unknown as mongoose.Model<unknown>,
+  Beat as unknown as mongoose.Model<unknown>,
   ProductCategory as unknown as mongoose.Model<unknown>,
   Product as unknown as mongoose.Model<unknown>,
   Customer as unknown as mongoose.Model<unknown>,

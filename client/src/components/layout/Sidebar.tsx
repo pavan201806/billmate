@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { getVisibleNavItems } from '../../config/navigation';
 import { useAuthStore } from '../../features/auth/store/useAuthStore';
+import { useDashboardViewStore } from '../../features/dashboard/store/useDashboardViewStore';
 import { paymentsApi } from '../../features/payments/api/paymentsApi';
 
 interface SidebarProps {
@@ -14,6 +15,7 @@ interface SidebarProps {
 export function Sidebar({ mobileOpen, collapsed, onCloseMobile, onToggleCollapse }: SidebarProps) {
   const business = useAuthStore((s) => s.business);
   const permissions = useAuthStore((s) => s.permissions);
+  const viewMode = useDashboardViewStore((s) => s.viewMode);
   const session = useAuthStore((s) => s.session);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const hasPermission = useAuthStore((s) => s.hasPermission);
@@ -40,7 +42,7 @@ export function Sidebar({ mobileOpen, collapsed, onCloseMobile, onToggleCollapse
     };
   }, [isAuthenticated, canViewCollections]);
 
-  const navItems = getVisibleNavItems(permissions);
+  const navItems = getVisibleNavItems(permissions, viewMode);
 
   return (
     <>
@@ -57,7 +59,7 @@ export function Sidebar({ mobileOpen, collapsed, onCloseMobile, onToggleCollapse
       <aside
         id="app-sidebar"
         aria-label="Primary navigation"
-        className={`fixed inset-y-0 left-0 z-40 bg-light-surface border-r border-light-outline-variant flex flex-col justify-between transition-all duration-surface-enter ease-surface-enter shrink-0 lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 bg-light-surface border-r border-light-outline-variant flex flex-col justify-between transition-all duration-surface-enter ease-surface-enter shrink-0 lg:static lg:translate-x-0 print:hidden ${
           mobileOpen ? 'translate-x-0 w-[264px]' : '-translate-x-full w-[264px]'
         } ${collapsed ? 'lg:w-[76px]' : 'lg:w-[248px]'}`}
       >

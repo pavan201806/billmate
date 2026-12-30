@@ -16,6 +16,15 @@ export interface DashboardSummaryDTO {
     totalOutstandingPaise: number;
     pendingInvoiceCount: number;
     activeCustomerCount: number;
+    activeBeatCount?: number;
+    byBeat?: Array<{
+      beatId: string | null;
+      beatCode: string;
+      beatName: string;
+      customerCount: number;
+      netSalesPaise: number;
+      outstandingPaise: number;
+    }>;
   } | null;
 }
 

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { useAuthStore } from '../../auth/store/useAuthStore';
+import { beatsApi } from '../../beats/api/beatsApi';
+import type { BeatOption } from '../../beats/types';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
 import { CustomerDetailModal } from '../components/CustomerDetailModal';
 import { CustomerFormModal } from '../components/CustomerFormModal';
@@ -50,13 +53,37 @@ export function CustomersPage() {
   // Reuse existing RBAC permission ("Create bills & search customers") — no new permission invented.
   const canManageCustomers = hasPermission('billing:create');
 
+  const [searchParams] = useSearchParams();
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'All' | CustomerType>('All');
+  const [beatFilter, setBeatFilter] = useState<string>(searchParams.get('beatId') ?? '');
+  const [beatOptions, setBeatOptions] = useState<BeatOption[]>([]);
   const [balanceFilter, setBalanceFilter] = useState<'All' | 'Due' | 'Settled'>('All');
   const [statusFilter, setStatusFilter] = useState<'Active' | 'Inactive' | 'All'>('Active');
   const [pageSize, setPageSize] = useState(10);
   const [currentPage, setCurrentPage] = useState(1);
+
+  const urlBeatId = searchParams.get('beatId') ?? '';
+  useEffect(() => {
+    setBeatFilter(urlBeatId);
+    setCurrentPage(1);
+  }, [urlBeatId]);
+
+  useEffect(() => {
+    let active = true;
+    beatsApi
+      .listBeatOptions(true)
+      .then((list) => {
+        if (active) setBeatOptions(list);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [formState, setFormState] = useState<{ mode: 'add' | 'edit'; customer?: Customer } | null>(
     null,
@@ -79,12 +106,13 @@ export function CustomersPage() {
       limit: pageSize,
       ...(debouncedSearch ? { search: debouncedSearch } : {}),
       ...(typeFilter !== 'All' ? { customerType: TYPE_FILTER_MAP[typeFilter] } : {}),
+      ...(beatFilter ? { beatId: beatFilter } : {}),
       ...(balanceFilter !== 'All' ? { balanceStatus: BALANCE_FILTER_MAP[balanceFilter] } : {}),
       status: STATUS_FILTER_MAP[statusFilter],
       sortBy: 'name',
       sortOrder: 'asc',
     }),
-    [currentPage, pageSize, debouncedSearch, typeFilter, balanceFilter, statusFilter],
+    [currentPage, pageSize, debouncedSearch, typeFilter, beatFilter, balanceFilter, statusFilter],
   );
 
   useEffect(() => {
@@ -101,6 +129,7 @@ export function CustomersPage() {
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     typeFilter !== 'All' ||
+    beatFilter !== '' ||
     balanceFilter !== 'All' ||
     statusFilter !== 'Active';
 
@@ -108,6 +137,7 @@ export function CustomersPage() {
     setSearchQuery('');
     setDebouncedSearch('');
     setTypeFilter('All');
+    setBeatFilter('');
     setBalanceFilter('All');
     setStatusFilter('Active');
     setCurrentPage(1);
@@ -322,7 +352,7 @@ export function CustomersPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-gutter-sm">
-            <div className="sm:col-span-2 lg:col-span-5 relative flex items-center">
+            <div className="sm:col-span-2 lg:col-span-4 relative flex items-center">
               <span
                 className="material-symbols-outlined text-[18px] text-light-outline absolute left-3 pointer-events-none"
                 aria-hidden="true"
@@ -358,13 +388,31 @@ export function CustomersPage() {
             </select>
 
             <select
+              aria-label="Filter by customer beat"
+              value={beatFilter}
+              onChange={(e) => {
+                setBeatFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+            >
+              <option value="">All Beats</option>
+              <option value="UNASSIGNED">Unassigned</option>
+              {beatOptions.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.beatCode}){b.status === 'Inactive' ? ' — Inactive' : ''}
+                </option>
+              ))}
+            </select>
+
+            <select
               aria-label="Filter by balance status"
               value={balanceFilter}
               onChange={(e) => {
                 setBalanceFilter(e.target.value as 'All' | 'Due' | 'Settled');
                 setCurrentPage(1);
               }}
-              className="lg:col-span-3 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+              className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
             >
               <option value="All">All Balances</option>
               <option value="Due">Has Total Receivable</option>
@@ -440,6 +488,9 @@ export function CustomersPage() {
                     <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
                       Type
                     </th>
+                    <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                      Beat
+                    </th>
                     <th className="px-gutter-md py-2.5 font-label text-label-sm text-light-on-surface-variant whitespace-nowrap text-right">
                       Credit Limit
                     </th>
@@ -488,6 +539,18 @@ export function CustomersPage() {
                         >
                           {customer.customerType}
                         </span>
+                      </td>
+                      <td className="px-gutter-md py-3 whitespace-nowrap font-body text-body-sm text-light-on-surface">
+                        {customer.beat ? (
+                          <span className="inline-flex items-center gap-1">
+                            <span>{customer.beat.name}</span>
+                            <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                              ({customer.beat.beatCode})
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-light-on-surface-variant">Unassigned</span>
+                        )}
                       </td>
                       <td className="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant tabular-nums text-right whitespace-nowrap">
                         {customer.creditLimitPaise !== undefined
@@ -593,7 +656,13 @@ export function CustomersPage() {
                       Type:{' '}
                       <strong className="text-light-on-surface">{customer.customerType}</strong>
                     </span>
-                    <span className="text-light-on-surface-variant">
+                    <span className="text-light-on-surface-variant truncate">
+                      Beat:{' '}
+                      <strong className="text-light-on-surface">
+                        {customer.beat ? customer.beat.name : 'Unassigned'}
+                      </strong>
+                    </span>
+                    <span className="text-light-on-surface-variant col-span-2">
                       Outstanding:{' '}
                       <strong
                         className={`tabular-nums ${

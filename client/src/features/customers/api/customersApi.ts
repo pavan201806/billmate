@@ -26,6 +26,15 @@ interface BackendCustomerDTO {
   creditLimitPaise?: number;
   openingBalancePaise: number;
   outstandingBalancePaise: number;
+  beatId?: string | null;
+  beat?: {
+    id: string;
+    beatCode: string;
+    name: string;
+    area?: string;
+    assignedSalespersonName?: string;
+    status: 'ACTIVE' | 'INACTIVE';
+  };
   status: BackendCustomerStatus;
   createdAt: string;
   updatedAt: string;
@@ -61,6 +70,21 @@ export const mapBackendCustomerToUi = (dto: BackendCustomerDTO): Customer => ({
   ...(dto.creditLimitPaise !== undefined ? { creditLimitPaise: dto.creditLimitPaise } : {}),
   openingBalancePaise: dto.openingBalancePaise,
   outstandingBalancePaise: dto.outstandingBalancePaise,
+  beatId: dto.beatId ?? null,
+  ...(dto.beat
+    ? {
+        beat: {
+          id: dto.beat.id,
+          beatCode: dto.beat.beatCode,
+          name: dto.beat.name,
+          ...(dto.beat.area ? { area: dto.beat.area } : {}),
+          ...(dto.beat.assignedSalespersonName
+            ? { assignedSalespersonName: dto.beat.assignedSalespersonName }
+            : {}),
+          status: dto.beat.status === 'ACTIVE' ? 'Active' : 'Inactive',
+        },
+      }
+    : {}),
   status: toUiCustomerStatus(dto.status),
   createdAt: dto.createdAt.slice(0, 10),
   updatedAt: dto.updatedAt.slice(0, 10),
@@ -73,6 +97,7 @@ export const customersApi = {
     if (query?.limit) params.limit = query.limit;
     if (query?.search?.trim()) params.search = query.search.trim();
     if (query?.customerType) params.customerType = query.customerType;
+    if (query?.beatId) params.beatId = query.beatId;
     if (query?.balanceStatus) params.balanceStatus = query.balanceStatus;
     if (query?.status) params.status = query.status;
     if (query?.sortBy) params.sortBy = query.sortBy;
@@ -102,6 +127,7 @@ export const customersApi = {
       gstin: input.gstin || undefined,
       ...(input.creditLimitPaise !== undefined ? { creditLimitPaise: input.creditLimitPaise } : {}),
       openingBalancePaise: input.openingBalancePaise ?? 0,
+      ...(input.beatId !== undefined ? { beatId: input.beatId } : {}),
     });
     return mapBackendCustomerToUi(res.data.data);
   },
@@ -117,6 +143,7 @@ export const customersApi = {
       address: input.address || undefined,
       gstin: input.gstin || undefined,
       ...(input.creditLimitPaise !== undefined ? { creditLimitPaise: input.creditLimitPaise } : {}),
+      ...(input.beatId !== undefined ? { beatId: input.beatId } : {}),
     });
     return mapBackendCustomerToUi(res.data.data);
   },

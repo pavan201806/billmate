@@ -1,3 +1,4 @@
+import type { DashboardViewMode } from '../features/dashboard/store/useDashboardViewStore';
 import type { PermissionCode } from '../types/auth';
 
 export interface NavItemConfig {
@@ -69,11 +70,35 @@ export const APP_NAV_ITEMS: readonly NavItemConfig[] = [
     ],
   },
   {
+    id: 'daily-stock-register',
+    label: 'Daily Stock Register',
+    path: '/inventory/daily-register',
+    icon: 'table_chart',
+    requiredAnyPermissions: [
+      'inventory:view_reports',
+      'reports:export',
+      'billing:view_history',
+      'billing:create',
+    ],
+  },
+  {
     id: 'customers',
     label: 'Customers',
     path: '/customers',
     icon: 'groups',
     requiredAnyPermissions: ['billing:create', 'payments:record', 'billing:view_history'],
+  },
+  {
+    id: 'beats',
+    label: 'Beat Management',
+    path: '/beats',
+    icon: 'route',
+    requiredAnyPermissions: [
+      'billing:create',
+      'payments:record',
+      'billing:view_history',
+      'reports:export',
+    ],
   },
   {
     id: 'payment-collections',
@@ -121,8 +146,40 @@ export const canAccessNavItem = (
   return true;
 };
 
-export const getVisibleNavItems = (permissions: readonly PermissionCode[]): NavItemConfig[] => {
-  return APP_NAV_ITEMS.filter((item) => canAccessNavItem(permissions, item));
+/**
+ * Navigation item IDs displayed for each dashboard view mode.
+ * `admin` returns null so every RBAC-accessible module remains visible.
+ * Note: This is a presentation-only workspace switcher, NOT an authorization boundary.
+ */
+export const VIEW_MODE_NAV_IDS: Record<DashboardViewMode, readonly string[] | null> = {
+  admin: null,
+  accountant: [
+    'dashboard',
+    'billing-history',
+    'sales-returns',
+    'customers',
+    'payment-collections',
+    'reports-analytics',
+  ],
+  sales: [
+    'dashboard',
+    'new-billing',
+    'billing-history',
+    'customers',
+    'beats',
+    'payment-collections',
+  ],
+};
+
+export const getVisibleNavItems = (
+  permissions: readonly PermissionCode[],
+  viewMode: DashboardViewMode = 'admin',
+): NavItemConfig[] => {
+  const allowedIds = VIEW_MODE_NAV_IDS[viewMode];
+  return APP_NAV_ITEMS.filter(
+    (item) =>
+      canAccessNavItem(permissions, item) && (allowedIds === null || allowedIds.includes(item.id)),
+  );
 };
 
 export const getPageTitleByPath = (pathname: string): string => {
@@ -135,8 +192,11 @@ export const getPageTitleByPath = (pathname: string): string => {
   if (pathname.startsWith('/returns')) return 'Sales Return / Credit Note';
   if (pathname.startsWith('/inventory/purchases')) return 'Purchase Bills';
   if (pathname.startsWith('/inventory/stock-audit')) return 'Physical Stock Audit';
+  if (pathname.startsWith('/inventory/daily-register')) return 'Daily Stock & Sales Register';
   if (pathname.startsWith('/inventory')) return 'Items & Inventory';
   if (pathname.startsWith('/customers')) return 'Customers';
+  if (pathname.startsWith('/beats/')) return 'Beat Details';
+  if (pathname.startsWith('/beats')) return 'Beat Management';
   if (pathname.startsWith('/collections')) return 'Payment-In';
   if (pathname.startsWith('/reports')) return 'Reports & Analytics';
   if (pathname.startsWith('/staff')) return 'Staff Management';

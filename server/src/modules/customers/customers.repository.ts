@@ -1,8 +1,10 @@
 import mongoose, { type ClientSession, Types } from 'mongoose';
 import {
   AuditLog,
+  Beat,
   Customer,
   Invoice,
+  type BeatStatus,
   type CustomerStatus,
   type CustomerType,
   type ICustomer,
@@ -10,6 +12,15 @@ import {
 import { sanitizeAuditMetadata, type AuditEntryInput } from '../../services/audit.service';
 import { escapeRegex } from '../../utils/query';
 import type { CustomerSortField, ListCustomersQuery } from './customers.schemas';
+
+export interface CustomerBeatSummaryDTO {
+  id: string;
+  beatCode: string;
+  name: string;
+  area?: string;
+  assignedSalespersonName?: string;
+  status: BeatStatus;
+}
 
 export interface CustomerDTO {
   id: string;
@@ -23,10 +34,12 @@ export interface CustomerDTO {
   creditLimitPaise?: number;
   openingBalancePaise: number;
   /**
-   * Derived receivable balance. Equals `openingBalancePaise` until Tasks 4/5/8 add
-   * live invoice dues (`openingBalancePaise + sum(active invoices effectiveBalanceDuePaise)`).
+   * Derived receivable balance.
+   * (`openingBalancePaise + sum(active invoices effectiveBalanceDuePaise)`).
    */
   outstandingBalancePaise: number;
+  beatId: string | null;
+  beat?: CustomerBeatSummaryDTO;
   status: CustomerStatus;
   createdAt: string;
   updatedAt: string;
@@ -64,6 +77,7 @@ export interface CreateCustomerRecordInput {
   gstin?: string;
   creditLimitPaise?: number;
   openingBalancePaise: number;
+  beatId?: string | null;
   actorStaffId: string;
 }
 
@@ -77,10 +91,16 @@ export interface UpdateCustomerRecordInput {
   address?: string;
   gstin?: string;
   creditLimitPaise?: number;
+  beatId?: string | null;
   actorStaffId: string;
 }
 
 export interface CustomersRepository {
+  findBeatById(
+    businessId: string,
+    beatId: string,
+    session?: ClientSession,
+  ): Promise<CustomerBeatSummaryDTO | null>;
   listCustomers(businessId: string, query: ListCustomersQuery): Promise<PaginatedCustomersResult>;
   findCustomerById(
     businessId: string,
@@ -144,25 +164,61 @@ const computeInvoiceDuesByCustomer = async (
   return map;
 };
 
-const mapCustomer = (doc: ICustomer, invoiceDuesPaise = 0): CustomerRecord => ({
-  id: doc._id.toString(),
-  businessId: doc.businessId.toString(),
-  customerCode: doc.customerCode,
-  name: doc.name,
-  normalizedName: doc.normalizedName,
-  phone: doc.phone,
-  ...(doc.email ? { email: doc.email } : {}),
-  customerType: doc.customerType,
-  ...(doc.address ? { address: doc.address } : {}),
-  ...(doc.gstin ? { gstin: doc.gstin } : {}),
-  ...(doc.creditLimitPaise !== undefined ? { creditLimitPaise: doc.creditLimitPaise } : {}),
-  openingBalancePaise: doc.openingBalancePaise,
-  // Derived live from immutable openingBalancePaise + sum(active invoice effectiveBalanceDuePaise).
-  outstandingBalancePaise: doc.openingBalancePaise + invoiceDuesPaise,
-  status: doc.status,
-  createdAt: doc.createdAt.toISOString(),
-  updatedAt: doc.updatedAt.toISOString(),
-});
+const loadBeatsMap = async (
+  businessId: Types.ObjectId,
+  beatIds: Types.ObjectId[],
+  session?: ClientSession,
+): Promise<Map<string, CustomerBeatSummaryDTO>> => {
+  const map = new Map<string, CustomerBeatSummaryDTO>();
+  if (beatIds.length === 0) return map;
+  const q = Beat.find(
+    { businessId, _id: { $in: beatIds } },
+    { beatCode: 1, name: 1, area: 1, assignedSalespersonName: 1, status: 1 },
+  ).lean();
+  if (session) q.session(session);
+  const docs = await q;
+  for (const d of docs) {
+    map.set(d._id.toString(), {
+      id: d._id.toString(),
+      beatCode: d.beatCode,
+      name: d.name,
+      ...(d.area ? { area: d.area } : {}),
+      ...(d.assignedSalespersonName ? { assignedSalespersonName: d.assignedSalespersonName } : {}),
+      status: d.status,
+    });
+  }
+  return map;
+};
+
+const mapCustomer = (
+  doc: ICustomer,
+  invoiceDuesPaise = 0,
+  beatsMap?: Map<string, CustomerBeatSummaryDTO>,
+): CustomerRecord => {
+  const beatIdStr = doc.beatId ? doc.beatId.toString() : null;
+  const beat = beatIdStr && beatsMap ? beatsMap.get(beatIdStr) : undefined;
+  return {
+    id: doc._id.toString(),
+    businessId: doc.businessId.toString(),
+    customerCode: doc.customerCode,
+    name: doc.name,
+    normalizedName: doc.normalizedName,
+    phone: doc.phone,
+    ...(doc.email ? { email: doc.email } : {}),
+    customerType: doc.customerType,
+    ...(doc.address ? { address: doc.address } : {}),
+    ...(doc.gstin ? { gstin: doc.gstin } : {}),
+    ...(doc.creditLimitPaise !== undefined ? { creditLimitPaise: doc.creditLimitPaise } : {}),
+    openingBalancePaise: doc.openingBalancePaise,
+    // Derived live from immutable openingBalancePaise + sum(active invoice effectiveBalanceDuePaise).
+    outstandingBalancePaise: doc.openingBalancePaise + invoiceDuesPaise,
+    beatId: beatIdStr,
+    ...(beat ? { beat } : {}),
+    status: doc.status,
+    createdAt: doc.createdAt.toISOString(),
+    updatedAt: doc.updatedAt.toISOString(),
+  };
+};
 
 const SORT_FIELD_MAP: Record<CustomerSortField, string> = {
   name: 'normalizedName',
@@ -172,6 +228,29 @@ const SORT_FIELD_MAP: Record<CustomerSortField, string> = {
 };
 
 export const mongooseCustomersRepository: CustomersRepository = {
+  async findBeatById(businessId, beatId, session) {
+    const bid = toObjectId(businessId);
+    const id = toObjectId(beatId);
+    if (!bid || !id) return null;
+    const q = Beat.findOne(
+      { _id: id, businessId: bid },
+      { beatCode: 1, name: 1, area: 1, assignedSalespersonName: 1, status: 1 },
+    ).lean();
+    if (session) q.session(session);
+    const doc = await q;
+    if (!doc) return null;
+    return {
+      id: doc._id.toString(),
+      beatCode: doc.beatCode,
+      name: doc.name,
+      ...(doc.area ? { area: doc.area } : {}),
+      ...(doc.assignedSalespersonName
+        ? { assignedSalespersonName: doc.assignedSalespersonName }
+        : {}),
+      status: doc.status,
+    };
+  },
+
   async listCustomers(businessId, query) {
     const bid = toObjectId(businessId);
     if (!bid) {
@@ -197,13 +276,22 @@ export const mongooseCustomersRepository: CustomersRepository = {
     if (query.customerType) {
       filter.customerType = query.customerType;
     }
+    const andClauses: Record<string, unknown>[] = [];
+    if (query.beatId === 'UNASSIGNED') {
+      andClauses.push({ $or: [{ beatId: null }, { beatId: { $exists: false } }] });
+    } else if (query.beatId) {
+      const beatOid = toObjectId(query.beatId);
+      if (beatOid) filter.beatId = beatOid;
+    }
     if (query.search) {
       const pattern = escapeRegex(query.search);
-      filter.$or = [
-        { name: { $regex: pattern, $options: 'i' } },
-        { phone: { $regex: pattern, $options: 'i' } },
-        { customerCode: { $regex: pattern, $options: 'i' } },
-      ];
+      andClauses.push({
+        $or: [
+          { name: { $regex: pattern, $options: 'i' } },
+          { phone: { $regex: pattern, $options: 'i' } },
+          { customerCode: { $regex: pattern, $options: 'i' } },
+        ],
+      });
     }
 
     const sortDir = query.sortOrder === 'desc' ? -1 : 1;
@@ -215,17 +303,18 @@ export const mongooseCustomersRepository: CustomersRepository = {
     if (query.balanceStatus === 'DUE' || query.balanceStatus === 'SETTLED') {
       const dueCustomerIds = Array.from(allDuesMap.keys()).map((id) => new Types.ObjectId(id));
       if (query.balanceStatus === 'DUE') {
-        filter.$and = [
-          {
-            $or: [{ openingBalancePaise: { $gt: 0 } }, { _id: { $in: dueCustomerIds } }],
-          },
-        ];
+        andClauses.push({
+          $or: [{ openingBalancePaise: { $gt: 0 } }, { _id: { $in: dueCustomerIds } }],
+        });
       } else {
         filter.openingBalancePaise = 0;
         if (dueCustomerIds.length > 0) {
           filter._id = { $nin: dueCustomerIds };
         }
       }
+    }
+    if (andClauses.length > 0) {
+      filter.$and = andClauses;
     }
 
     const [docs, totalItems, activeCustomersForSummary, inactiveCount] = await Promise.all([
@@ -255,8 +344,13 @@ export const mongooseCustomersRepository: CustomersRepository = {
       }
     }
 
+    const beatIds = Array.from(
+      new Set(docs.map((d) => (d.beatId ? d.beatId.toString() : null)).filter(Boolean)),
+    ).map((id) => new Types.ObjectId(id!));
+    const beatsMap = await loadBeatsMap(bid, beatIds);
+
     return {
-      items: docs.map((d) => mapCustomer(d, allDuesMap.get(d._id.toString()) ?? 0)),
+      items: docs.map((d) => mapCustomer(d, allDuesMap.get(d._id.toString()) ?? 0, beatsMap)),
       totalItems,
       summary: {
         total: activeCustomersForSummary.length,
@@ -281,7 +375,8 @@ export const mongooseCustomersRepository: CustomersRepository = {
     const duesMap = session
       ? new Map<string, number>()
       : await computeInvoiceDuesByCustomer(bid, [doc._id]);
-    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
+    const beatsMap = doc.beatId ? await loadBeatsMap(bid, [doc.beatId], session) : undefined;
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0, beatsMap);
   },
 
   async findCustomerByCode(businessId, customerCode, excludeCustomerId, session) {
@@ -340,6 +435,7 @@ export const mongooseCustomersRepository: CustomersRepository = {
             ? { creditLimitPaise: data.creditLimitPaise }
             : {}),
           openingBalancePaise: data.openingBalancePaise,
+          beatId: data.beatId ? toObjectId(data.beatId) : null,
           status: 'ACTIVE',
           createdBy: uid,
           updatedBy: uid,
@@ -347,7 +443,8 @@ export const mongooseCustomersRepository: CustomersRepository = {
       ],
       session ? { session } : undefined,
     );
-    return mapCustomer(doc);
+    const beatsMap = doc.beatId ? await loadBeatsMap(bid, [doc.beatId], session) : undefined;
+    return mapCustomer(doc, 0, beatsMap);
   },
 
   async updateCustomer(businessId, customerId, data, session) {
@@ -379,6 +476,10 @@ export const mongooseCustomersRepository: CustomersRepository = {
     if (data.creditLimitPaise !== undefined) setFields.creditLimitPaise = data.creditLimitPaise;
     else unsetFields.creditLimitPaise = 1;
 
+    if (data.beatId !== undefined) {
+      setFields.beatId = data.beatId ? toObjectId(data.beatId) : null;
+    }
+
     const update: Record<string, unknown> = { $set: setFields };
     if (Object.keys(unsetFields).length > 0) {
       update.$unset = unsetFields;
@@ -393,7 +494,8 @@ export const mongooseCustomersRepository: CustomersRepository = {
     const duesMap = session
       ? new Map<string, number>()
       : await computeInvoiceDuesByCustomer(bid, [doc._id]);
-    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
+    const beatsMap = doc.beatId ? await loadBeatsMap(bid, [doc.beatId], session) : undefined;
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0, beatsMap);
   },
 
   async setCustomerStatus(businessId, customerId, status, actorStaffId, session) {
@@ -410,7 +512,8 @@ export const mongooseCustomersRepository: CustomersRepository = {
     const duesMap = session
       ? new Map<string, number>()
       : await computeInvoiceDuesByCustomer(bid, [doc._id]);
-    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0);
+    const beatsMap = doc.beatId ? await loadBeatsMap(bid, [doc.beatId], session) : undefined;
+    return mapCustomer(doc, duesMap.get(doc._id.toString()) ?? 0, beatsMap);
   },
 
   async createAuditLog(entry, session) {

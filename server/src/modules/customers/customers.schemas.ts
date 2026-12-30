@@ -70,11 +70,33 @@ export const listCustomersQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(10),
   search: z.string().trim().max(80).optional(),
   customerType: z.enum(CUSTOMER_TYPES).optional(),
+  beatId: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (val) => !val || val === 'UNASSIGNED' || /^[a-fA-F0-9]{24}$/.test(val),
+      'Invalid beat filter.',
+    ),
   balanceStatus: z.enum(['DUE', 'SETTLED']).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE', 'ALL']).default('ACTIVE'),
   sortBy: z.enum(CUSTOMER_SORT_FIELDS).default('name'),
   sortOrder: z.enum(['asc', 'desc']).default('asc'),
 });
+
+const optionalBeatIdSchema = z
+  .string()
+  .trim()
+  .nullable()
+  .optional()
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null || val === '') return null;
+    return val;
+  })
+  .refine((val) => val === undefined || val === null || /^[a-fA-F0-9]{24}$/.test(val), {
+    message: 'Invalid beat identifier.',
+  });
 
 const commonCustomerFields = {
   name: z
@@ -92,6 +114,7 @@ const commonCustomerFields = {
   address: optionalAddressSchema,
   gstin: optionalGstinSchema,
   creditLimitPaise: safeNonNegativeInt('Credit limit').optional(),
+  beatId: optionalBeatIdSchema,
 };
 
 export const createCustomerSchema = z.object({

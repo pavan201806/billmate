@@ -1,5 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
+import { beatsApi } from '../../beats/api/beatsApi';
+import { BeatFormModal } from '../../beats/components/BeatFormModal';
+import type { BeatOption } from '../../beats/types';
 import { formatPaiseToINR, parseRupeesToPaise } from '../../billing/utils/billingCalculations';
 import { customerFormSchema, editCustomerFormSchema } from '../schemas/customerSchemas';
 import type { CreateCustomerInput, Customer, CustomerType, UpdateCustomerInput } from '../types';
@@ -55,17 +58,35 @@ export function CustomerFormModal({
   );
   const [openingBalance, setOpeningBalance] = useState('0');
   const [address, setAddress] = useState(isEdit ? (initialCustomer?.address ?? '') : '');
+  const [beatId, setBeatId] = useState<string>(isEdit ? (initialCustomer?.beatId ?? '') : '');
+  const [beatOptions, setBeatOptions] = useState<BeatOption[]>([]);
+  const [showCreateBeat, setShowCreateBeat] = useState(false);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
+    let active = true;
+    beatsApi
+      .listBeatOptions(false)
+      .then((items) => {
+        if (active) setBeatOptions(items);
+      })
+      .catch(() => {
+        // Non-blocking: beat remains optional
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !isSubmitting) onClose();
+      if (event.key === 'Escape' && !isSubmitting && !showCreateBeat) onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, isSubmitting]);
+  }, [onClose, isSubmitting, showCreateBeat]);
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -110,6 +131,7 @@ export function CustomerFormModal({
         address: parsed.data.address,
         gstin: parsed.data.gstin,
         creditLimitPaise,
+        beatId: beatId || null,
       });
 
       if (!result.ok) {
@@ -166,6 +188,7 @@ export function CustomerFormModal({
       gstin: parsed.data.gstin,
       creditLimitPaise,
       openingBalancePaise,
+      beatId: beatId || null,
     });
 
     if (!result.ok) {
@@ -412,6 +435,52 @@ export function CustomerFormModal({
             )}
 
             <div className="sm:col-span-2 flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="cust-beat"
+                  className="font-label text-label-md text-light-on-surface"
+                >
+                  Beat (Optional)
+                </label>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => setShowCreateBeat(true)}
+                  className="font-label text-label-sm text-light-primary hover:underline whitespace-nowrap"
+                >
+                  + New Beat
+                </button>
+              </div>
+              <select
+                id="cust-beat"
+                disabled={isSubmitting}
+                value={beatId}
+                onChange={(e) => setBeatId(e.target.value)}
+                className={inputClass('beatId')}
+              >
+                <option value="">Unassigned (No Beat)</option>
+                {isEdit &&
+                  initialCustomer?.beat &&
+                  initialCustomer.beat.status === 'Inactive' &&
+                  !beatOptions.some((b) => b.id === initialCustomer.beat!.id) && (
+                    <option value={initialCustomer.beat.id}>
+                      {initialCustomer.beat.name} ({initialCustomer.beat.beatCode}) — Inactive
+                    </option>
+                  )}
+                {beatOptions.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.beatCode}){b.area ? ` — ${b.area}` : ''}
+                  </option>
+                ))}
+              </select>
+              {fieldErrors.beatId && (
+                <span className="font-body text-label-sm text-light-error">
+                  {fieldErrors.beatId}
+                </span>
+              )}
+            </div>
+
+            <div className="sm:col-span-2 flex flex-col gap-gutter-xs">
               <label
                 htmlFor="cust-address"
                 className="font-label text-label-md text-light-on-surface"
@@ -477,6 +546,30 @@ export function CustomerFormModal({
           </div>
         </form>
       </div>
+
+      {showCreateBeat && (
+        <BeatFormModal
+          mode="add"
+          stacked
+          onClose={() => setShowCreateBeat(false)}
+          onSaved={(created) => {
+            setBeatOptions((prev) => [
+              {
+                id: created.id,
+                beatCode: created.beatCode,
+                name: created.name,
+                ...(created.area ? { area: created.area } : {}),
+                ...(created.assignedSalespersonName
+                  ? { assignedSalespersonName: created.assignedSalespersonName }
+                  : {}),
+                status: created.status,
+              },
+              ...prev,
+            ]);
+            setBeatId(created.id);
+          }}
+        />
+      )}
     </div>
   );
 }

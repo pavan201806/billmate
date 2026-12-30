@@ -40,6 +40,9 @@ export interface BackendInvoiceCustomerSnapshotDTO {
   gstin?: string;
   address?: string;
   customerType: BackendInvoiceCustomerType;
+  beatId?: string;
+  beatCode?: string;
+  beatName?: string;
 }
 
 export interface BackendInvoiceDTO {
@@ -92,6 +95,7 @@ export interface InvoiceListQuery {
   invoiceStatus?: InvoiceStatus;
   paymentMethod?: PaymentMethod;
   customerId?: string;
+  beatId?: string;
   sortBy?: 'invoiceDate' | 'grandTotal' | 'invoiceNumber';
   sortOrder?: 'asc' | 'desc';
 }
@@ -204,6 +208,9 @@ export const mapBackendInvoiceToUi = (dto: BackendInvoiceDTO): BillingHistoryInv
     customerName: dto.customerSnapshot.name,
     customerPhone: dto.customerSnapshot.phone,
     customerType: toUiCustomerType(dto.customerSnapshot.customerType),
+    ...(dto.customerSnapshot.beatId ? { beatId: dto.customerSnapshot.beatId } : {}),
+    ...(dto.customerSnapshot.beatCode ? { beatCode: dto.customerSnapshot.beatCode } : {}),
+    ...(dto.customerSnapshot.beatName ? { beatName: dto.customerSnapshot.beatName } : {}),
     invoiceDate: dto.invoiceDate,
     items,
     subtotalPaise: dto.subtotalPaise,
@@ -238,6 +245,7 @@ export const invoicesApi = {
     if (query?.invoiceStatus) params.invoiceStatus = toBackendInvoiceStatus(query.invoiceStatus);
     if (query?.paymentMethod) params.paymentMethod = toBackendPaymentMethod(query.paymentMethod);
     if (query?.customerId) params.customerId = query.customerId;
+    if (query?.beatId) params.beatId = query.beatId;
     if (query?.sortBy) params.sortBy = query.sortBy;
     if (query?.sortOrder) params.sortOrder = query.sortOrder;
 

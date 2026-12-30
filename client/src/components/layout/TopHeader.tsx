@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getPageTitleByPath } from '../../config/navigation';
 import { useAuthStore } from '../../features/auth/store/useAuthStore';
+import { DashboardViewSwitcher } from './DashboardViewSwitcher';
 
 interface TopHeaderProps {
   onOpenMobileMenu: () => void;
@@ -69,7 +70,7 @@ export function TopHeader({ onOpenMobileMenu }: TopHeaderProps) {
   };
 
   return (
-    <header className="sticky top-0 z-20 h-16 bg-light-surface border-b border-light-outline-variant px-gutter-md lg:px-gutter-xl flex items-center justify-between gap-gutter-md shrink-0">
+    <header className="sticky top-0 z-20 h-16 bg-light-surface border-b border-light-outline-variant px-gutter-md lg:px-gutter-xl flex items-center justify-between gap-gutter-md shrink-0 print:hidden">
       {/* Left: Hamburger + Breadcrumb / Page Title */}
       <div className="flex items-center gap-gutter-sm min-w-0">
         <button
@@ -100,8 +101,10 @@ export function TopHeader({ onOpenMobileMenu }: TopHeaderProps) {
         </nav>
       </div>
 
-      {/* Right: Date Badge + Account Dropdown */}
+      {/* Right: Role View Switcher + Date Badge + Account Dropdown */}
       <div className="flex items-center gap-gutter-sm shrink-0">
+        <DashboardViewSwitcher />
+
         {todayLabel && (
           <div className="hidden md:inline-flex items-center gap-1.5 px-gutter-sm py-1.5 rounded bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">

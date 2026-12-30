@@ -46,6 +46,14 @@ export const listInvoicesQuerySchema = z.object({
   invoiceStatus: z.enum(INVOICE_STATUSES).optional(),
   paymentMethod: z.enum(INVOICE_PAYMENT_METHODS).optional(),
   customerId: objectIdSchema.optional(),
+  beatId: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (val) => !val || val === 'UNASSIGNED' || /^[a-fA-F0-9]{24}$/.test(val),
+      'Invalid beat filter.',
+    ),
   sortBy: z.enum(INVOICE_SORT_FIELDS).default('invoiceDate'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });

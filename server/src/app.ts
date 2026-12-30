@@ -7,6 +7,7 @@ import { env, getAllowedOrigins, parseTrustProxySetting } from './config/env';
 import { getDatabaseStatus, type DatabaseStatus } from './database/mongoose';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { createAuthRouter, type AuthRouterDeps } from './modules/auth';
+import { createBeatsRouter, type BeatsRouterDeps } from './modules/beats';
 import { createCustomersRouter, type CustomersRouterDeps } from './modules/customers';
 import { createInvoicesRouter, type InvoicesRouterDeps } from './modules/invoices';
 import {
@@ -46,6 +47,7 @@ import {
 export interface CreateAppOptions {
   auth?: AuthRouterDeps;
   products?: ProductsRouterDeps;
+  beats?: BeatsRouterDeps;
   customers?: CustomersRouterDeps;
   invoices?: InvoicesRouterDeps;
   payments?: PaymentsRouterDeps;
@@ -144,6 +146,13 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
   };
   application.use('/api/v1/categories', createCategoriesRouter(productsDeps));
   application.use('/api/v1/products', createProductsRouter(productsDeps));
+
+  const beatsDeps: BeatsRouterDeps = {
+    ...options.beats,
+    authRepo: options.beats?.authRepo ?? options.auth?.repo,
+    allowedOriginsProvider: options.beats?.allowedOriginsProvider ?? allowedOriginsProvider,
+  };
+  application.use('/api/v1/beats', createBeatsRouter(beatsDeps));
 
   const customersDeps: CustomersRouterDeps = {
     ...options.customers,

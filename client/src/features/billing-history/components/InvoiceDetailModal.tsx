@@ -138,6 +138,12 @@ export function InvoiceDetailModal({ invoice, onClose }: InvoiceDetailModalProps
             <span className="font-mono text-mono-sm text-light-on-surface-variant">
               {invoice.customerCode} • {invoice.customerPhone}
             </span>
+            {invoice.beatName && (
+              <span className="font-label text-label-sm text-light-primary">
+                Beat: {invoice.beatName}
+                {invoice.beatCode ? ` (${invoice.beatCode})` : ''}
+              </span>
+            )}
           </div>
         </div>
 

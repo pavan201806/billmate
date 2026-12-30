@@ -6,6 +6,7 @@ import { AppRoutes } from '../app/router';
 import { authApi } from '../features/auth/api/authApi';
 import { resetAuthStoreForTests, useAuthStore } from '../features/auth/store/useAuthStore';
 import { dashboardApi, type DashboardSummaryDTO } from '../features/dashboard/api/dashboardApi';
+import { resetDashboardViewStoreForTests } from '../features/dashboard/store/useDashboardViewStore';
 import { staffApi } from '../features/staff/api/staffApi';
 import type { PermissionCode, RoleKey } from '../types/auth';
 
@@ -70,6 +71,7 @@ describe('Authenticated Application Shell & Dashboard', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     resetAuthStoreForTests();
+    resetDashboardViewStoreForTests();
     vi.spyOn(dashboardApi, 'getSummary').mockResolvedValue(OWNER_SUMMARY);
     vi.spyOn(staffApi, 'listStaff').mockResolvedValue({
       items: [],

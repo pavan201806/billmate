@@ -23,6 +23,9 @@ export interface BackendPaymentDTO {
     name: string;
     phone: string;
     customerType: 'WHOLESALE' | 'RETAIL' | 'WALK_IN';
+    beatId?: string;
+    beatCode?: string;
+    beatName?: string;
   };
   amountPaise: number;
   paymentMethod: BackendInvoicePaymentMethod;
@@ -75,6 +78,9 @@ export const mapBackendPaymentToUi = (dto: BackendPaymentDTO): PaymentRecord => 
     customerId: dto.customerId ?? 'WALK-IN',
     customerName: dto.customerSnapshot.name,
     customerPhone: dto.customerSnapshot.phone,
+    ...(dto.customerSnapshot.beatId ? { beatId: dto.customerSnapshot.beatId } : {}),
+    ...(dto.customerSnapshot.beatCode ? { beatCode: dto.customerSnapshot.beatCode } : {}),
+    ...(dto.customerSnapshot.beatName ? { beatName: dto.customerSnapshot.beatName } : {}),
     amountPaise: dto.amountPaise,
     paymentMethod: toUiPaymentMethod(dto.paymentMethod),
     paymentDate: dto.paymentDate,
@@ -95,6 +101,7 @@ export const paymentsApi = {
     paymentMethod?: PaymentMethod;
     customerId?: string;
     invoiceId?: string;
+    beatId?: string;
   }): Promise<{
     items: PaymentRecord[];
     pagination: { page: number; limit: number; totalItems: number; totalPages: number };
@@ -108,6 +115,7 @@ export const paymentsApi = {
     if (params?.paymentMethod) query.paymentMethod = toBackendPaymentMethod(params.paymentMethod);
     if (params?.customerId) query.customerId = params.customerId;
     if (params?.invoiceId) query.invoiceId = params.invoiceId;
+    if (params?.beatId) query.beatId = params.beatId;
 
     const res = await apiClient.get<
       ApiSuccess<{

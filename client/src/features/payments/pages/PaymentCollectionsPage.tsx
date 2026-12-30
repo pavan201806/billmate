@@ -4,6 +4,8 @@ import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
+import { beatsApi } from '../../beats/api/beatsApi';
+import type { BeatOption } from '../../beats/types';
 import { generateIdempotencyKey, invoicesApi } from '../../billing/api/invoicesApi';
 import type { BillingHistoryInvoice, PaymentStatus } from '../../billing-history/types';
 import { toLocalDateKey } from '../../billing-history/utils/billingHistoryUtils';
@@ -46,8 +48,25 @@ export function PaymentCollectionsPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | 'Pending' | 'Partial'>('All');
+  const [beatFilter, setBeatFilter] = useState<string>('');
+  const [beatOptions, setBeatOptions] = useState<BeatOption[]>([]);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    beatsApi
+      .listBeatOptions(true)
+      .then((list) => {
+        if (active) setBeatOptions(list);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [selectedInvoice, setSelectedInvoice] = useState<BillingHistoryInvoice | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<PaymentRecord | null>(null);
@@ -82,6 +101,8 @@ export function PaymentCollectionsPage() {
     return invoices.filter((inv) => {
       if (inv.invoiceStatus !== 'Active' || inv.balanceDuePaise <= 0) return false;
       if (statusFilter !== 'All' && inv.paymentStatus !== statusFilter) return false;
+      if (beatFilter === 'UNASSIGNED' && inv.beatId) return false;
+      if (beatFilter && beatFilter !== 'UNASSIGNED' && inv.beatId !== beatFilter) return false;
 
       const dateKey = toLocalDateKey(inv.invoiceDate);
       if (fromDate && dateKey < fromDate) return false;
@@ -91,17 +112,29 @@ export function PaymentCollectionsPage() {
       return (
         inv.invoiceNumber.toLowerCase().includes(q) ||
         inv.customerName.toLowerCase().includes(q) ||
-        inv.customerPhone.toLowerCase().includes(q)
+        inv.customerPhone.toLowerCase().includes(q) ||
+        (inv.beatName ?? '').toLowerCase().includes(q)
       );
     });
-  }, [invoices, searchQuery, statusFilter, fromDate, toDate]);
+  }, [invoices, searchQuery, statusFilter, beatFilter, fromDate, toDate]);
+
+  const filteredPayments = useMemo(() => {
+    if (!beatFilter) return payments;
+    if (beatFilter === 'UNASSIGNED') return payments.filter((p) => !p.beatId);
+    return payments.filter((p) => p.beatId === beatFilter);
+  }, [payments, beatFilter]);
 
   const hasFilters =
-    searchQuery.trim() !== '' || statusFilter !== 'All' || fromDate !== '' || toDate !== '';
+    searchQuery.trim() !== '' ||
+    statusFilter !== 'All' ||
+    beatFilter !== '' ||
+    fromDate !== '' ||
+    toDate !== '';
 
   const handleClearFilters = () => {
     setSearchQuery('');
     setStatusFilter('All');
+    setBeatFilter('');
     setFromDate('');
     setToDate('');
   };
@@ -303,7 +336,7 @@ export function PaymentCollectionsPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-gutter-sm">
-            <div className="sm:col-span-2 lg:col-span-5 relative flex items-center">
+            <div className="sm:col-span-2 lg:col-span-4 relative flex items-center">
               <span
                 className="material-symbols-outlined text-[18px] text-light-outline absolute left-3 pointer-events-none"
                 aria-hidden="true"
@@ -324,11 +357,26 @@ export function PaymentCollectionsPage() {
               aria-label="Filter outstanding by payment status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'All' | 'Pending' | 'Partial')}
-              className="lg:col-span-3 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+              className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
             >
               <option value="All">All Outstanding</option>
               <option value="Pending">Unpaid Only</option>
               <option value="Partial">Partially Paid Only</option>
+            </select>
+
+            <select
+              aria-label="Filter collections by beat"
+              value={beatFilter}
+              onChange={(e) => setBeatFilter(e.target.value)}
+              className="lg:col-span-2 px-3 py-2 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+            >
+              <option value="">All Beats</option>
+              <option value="UNASSIGNED">Unassigned / Walk-in</option>
+              {beatOptions.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name} ({b.beatCode}){b.status === 'Inactive' ? ' — Inactive' : ''}
+                </option>
+              ))}
             </select>
 
             <input
@@ -557,7 +605,7 @@ export function PaymentCollectionsPage() {
             </p>
           </div>
           <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
-            {payments.length} record{payments.length === 1 ? '' : 's'}
+            {filteredPayments.length} record{filteredPayments.length === 1 ? '' : 's'}
           </span>
         </div>
 
@@ -598,7 +646,7 @@ export function PaymentCollectionsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-light-outline-variant">
-              {payments.map((payment) => (
+              {filteredPayments.map((payment) => (
                 <tr
                   key={payment.id}
                   className="hover:bg-light-surface-container-low transition-colors duration-state-change"
@@ -610,7 +658,14 @@ export function PaymentCollectionsPage() {
                     {payment.invoiceNumber}
                   </td>
                   <td className="px-gutter-md py-3 font-label text-label-md text-light-on-surface whitespace-nowrap">
-                    {payment.customerName}
+                    <div className="flex flex-col">
+                      <span>{payment.customerName}</span>
+                      {payment.beatName && (
+                        <span className="font-body text-label-sm text-light-on-surface-variant">
+                          {payment.beatName}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-gutter-md py-3 font-mono text-mono-sm text-light-on-surface-variant whitespace-nowrap">
                     {payment.paymentDate}
@@ -644,7 +699,7 @@ export function PaymentCollectionsPage() {
         </div>
 
         <div className="md:hidden divide-y divide-light-outline-variant">
-          {payments.map((payment) => (
+          {filteredPayments.map((payment) => (
             <article key={payment.id} className="p-gutter-md flex flex-col gap-1.5">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -656,6 +711,7 @@ export function PaymentCollectionsPage() {
                   </h3>
                   <span className="font-mono text-mono-sm text-light-on-surface-variant">
                     {payment.invoiceNumber} • {payment.paymentDate}
+                    {payment.beatName ? ` • ${payment.beatName}` : ''}
                   </span>
                 </div>
                 <span className="font-label text-label-lg text-on-success-container tabular-nums">

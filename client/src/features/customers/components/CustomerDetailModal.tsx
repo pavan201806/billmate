@@ -144,6 +144,40 @@ export function CustomerDetailModal({
           </div>
           <div className="sm:col-span-2 p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant">
             <span className="block font-label text-label-sm text-light-on-surface-variant">
+              Assigned Beat
+            </span>
+            {customer.beat ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
+                <span className="font-title text-title-md text-light-on-surface">
+                  {customer.beat.name}
+                </span>
+                <span className="px-1.5 py-0.5 rounded bg-light-secondary-container font-mono text-mono-sm text-light-on-surface">
+                  {customer.beat.beatCode}
+                </span>
+                {customer.beat.status === 'Inactive' && (
+                  <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                    Inactive Beat
+                  </span>
+                )}
+                {customer.beat.area && (
+                  <span className="font-body text-body-sm text-light-on-surface-variant">
+                    Area: {customer.beat.area}
+                  </span>
+                )}
+                {customer.beat.assignedSalespersonName && (
+                  <span className="font-body text-body-sm text-light-on-surface-variant">
+                    Salesperson: {customer.beat.assignedSalespersonName}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="font-body text-body-sm text-light-on-surface-variant">
+                Unassigned
+              </span>
+            )}
+          </div>
+          <div className="sm:col-span-2 p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant">
+            <span className="block font-label text-label-sm text-light-on-surface-variant">
               Address
             </span>
             <span className="font-body text-body-sm text-light-on-surface">

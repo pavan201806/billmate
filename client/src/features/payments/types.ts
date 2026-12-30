@@ -12,6 +12,9 @@ export interface PaymentRecord {
   customerId: string;
   customerName: string;
   customerPhone: string;
+  beatId?: string;
+  beatCode?: string;
+  beatName?: string;
   amountPaise: number;
   paymentMethod: PaymentMethod;
   paymentDate: string; // YYYY-MM-DD

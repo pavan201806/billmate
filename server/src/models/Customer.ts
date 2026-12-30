@@ -23,6 +23,7 @@ export interface ICustomer extends Document {
    * is always derived as: `openingBalancePaise + sum(active invoices effectiveBalanceDuePaise)`.
    */
   openingBalancePaise: number;
+  beatId: Types.ObjectId | null;
   status: CustomerStatus;
   createdBy: Types.ObjectId | null;
   updatedBy: Types.ObjectId | null;
@@ -110,6 +111,11 @@ const customerSchema = new Schema<ICustomer>(
       immutable: true,
       validate: safeNonNegativeIntValidator,
     },
+    beatId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Beat',
+      default: null,
+    },
     status: {
       type: String,
       enum: CUSTOMER_STATUSES,
@@ -139,6 +145,7 @@ customerSchema.index({ businessId: 1, customerCode: 1 }, { unique: true });
 customerSchema.index({ businessId: 1, phone: 1 }, { unique: true });
 // Common directory filter and sort indexes scoped by business.
 customerSchema.index({ businessId: 1, status: 1, customerType: 1 });
+customerSchema.index({ businessId: 1, beatId: 1, status: 1 });
 customerSchema.index({ businessId: 1, normalizedName: 1 });
 
 export const Customer =

@@ -14,6 +14,9 @@ export interface IPaymentCustomerSnapshot {
   name: string;
   phone: string;
   customerType: InvoiceCustomerType;
+  beatId?: Types.ObjectId;
+  beatCode?: string;
+  beatName?: string;
 }
 
 export interface IPayment extends Document {
@@ -44,6 +47,9 @@ const paymentCustomerSnapshotSchema = new Schema<IPaymentCustomerSnapshot>(
       required: true,
       immutable: true,
     },
+    beatId: { type: Schema.Types.ObjectId, ref: 'Beat', default: undefined, immutable: true },
+    beatCode: { type: String, trim: true, maxlength: 24, default: undefined, immutable: true },
+    beatName: { type: String, trim: true, maxlength: 120, default: undefined, immutable: true },
   },
   { _id: false },
 );
@@ -134,6 +140,7 @@ paymentSchema.index({ businessId: 1, receiptReference: 1 }, { unique: true });
 paymentSchema.index({ businessId: 1, paymentDate: -1 });
 paymentSchema.index({ businessId: 1, paymentMethod: 1, paymentDate: -1 });
 paymentSchema.index({ businessId: 1, customerId: 1, paymentDate: -1 });
+paymentSchema.index({ businessId: 1, 'customerSnapshot.beatId': 1, paymentDate: -1 });
 
 export const Payment =
   (mongoose.models.Payment as mongoose.Model<IPayment> | undefined) ??

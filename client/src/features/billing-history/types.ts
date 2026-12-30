@@ -33,6 +33,9 @@ export interface BillingHistoryInvoice {
   customerName: string;
   customerPhone: string;
   customerType: CustomerType | 'Walk-in';
+  beatId?: string;
+  beatCode?: string;
+  beatName?: string;
   invoiceDate: string; // ISO timestamp
   items: readonly InvoiceItemSnapshot[];
   subtotalPaise: number;

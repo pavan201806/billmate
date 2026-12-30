@@ -56,6 +56,8 @@ const toCustomerDTO = (record: CustomerRecord): CustomerDTO => ({
   ...(record.creditLimitPaise !== undefined ? { creditLimitPaise: record.creditLimitPaise } : {}),
   openingBalancePaise: record.openingBalancePaise,
   outstandingBalancePaise: record.outstandingBalancePaise,
+  beatId: record.beatId ?? null,
+  ...(record.beat ? { beat: record.beat } : {}),
   status: record.status,
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,
@@ -181,6 +183,19 @@ export const createCustomersService = (deps: CustomersServiceDeps = {}) => {
             session,
           );
 
+          if (input.beatId) {
+            const beat = await repo.findBeatById(auth.businessId, input.beatId, session);
+            if (!beat) {
+              throw AppError.notFound('BEAT_NOT_FOUND', 'Selected beat was not found.');
+            }
+            if (beat.status !== 'ACTIVE') {
+              throw AppError.badRequest(
+                'BEAT_INACTIVE',
+                `Beat "${beat.name}" is inactive and cannot be assigned to a new customer.`,
+              );
+            }
+          }
+
           const saved = await repo.createCustomer(
             auth.businessId,
             {
@@ -194,6 +209,7 @@ export const createCustomersService = (deps: CustomersServiceDeps = {}) => {
               gstin: input.gstin,
               creditLimitPaise: input.creditLimitPaise,
               openingBalancePaise: input.openingBalancePaise,
+              beatId: input.beatId ?? null,
               actorStaffId: auth.userId,
             },
             session,
@@ -257,6 +273,25 @@ export const createCustomersService = (deps: CustomersServiceDeps = {}) => {
             session,
           );
 
+          // Allow keeping an already-assigned inactive beat during unrelated edits,
+          // but block switching to a different inactive or non-existent beat.
+          if (
+            input.beatId !== undefined &&
+            input.beatId !== null &&
+            input.beatId !== current.beatId
+          ) {
+            const beat = await repo.findBeatById(auth.businessId, input.beatId, session);
+            if (!beat) {
+              throw AppError.notFound('BEAT_NOT_FOUND', 'Selected beat was not found.');
+            }
+            if (beat.status !== 'ACTIVE') {
+              throw AppError.badRequest(
+                'BEAT_INACTIVE',
+                `Beat "${beat.name}" is inactive and cannot be newly assigned.`,
+              );
+            }
+          }
+
           const saved = await repo.updateCustomer(
             auth.businessId,
             customerId,
@@ -270,6 +305,7 @@ export const createCustomersService = (deps: CustomersServiceDeps = {}) => {
               address: input.address,
               gstin: input.gstin,
               creditLimitPaise: input.creditLimitPaise,
+              beatId: input.beatId,
               actorStaffId: auth.userId,
             },
             session,

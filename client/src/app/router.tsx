@@ -45,9 +45,24 @@ const CustomersPage = lazy(() =>
     default: m.CustomersPage,
   })),
 );
+const BeatsPage = lazy(() =>
+  import('../features/beats/pages/BeatsPage').then((m) => ({
+    default: m.BeatsPage,
+  })),
+);
+const BeatDetailPage = lazy(() =>
+  import('../features/beats/pages/BeatDetailPage').then((m) => ({
+    default: m.BeatDetailPage,
+  })),
+);
 const DashboardPage = lazy(() =>
   import('../features/dashboard/pages/DashboardPage').then((m) => ({
     default: m.DashboardPage,
+  })),
+);
+const DailyStockRegisterPage = lazy(() =>
+  import('../features/dashboard/pages/DailyStockRegisterPage').then((m) => ({
+    default: m.DailyStockRegisterPage,
   })),
 );
 const PaymentCollectionsPage = lazy(() =>
@@ -125,6 +140,22 @@ export function AppRoutes() {
           {/* Authenticated Application Shell */}
           <Route element={<AppShell />}>
             <Route path="/dashboard" element={<DashboardPage />} />
+
+            <Route
+              path="/inventory/daily-register"
+              element={
+                <PermissionRoute
+                  requiredAnyPermissions={[
+                    'inventory:view_reports',
+                    'reports:export',
+                    'billing:view_history',
+                    'billing:create',
+                  ]}
+                >
+                  <DailyStockRegisterPage />
+                </PermissionRoute>
+              }
+            />
 
             <Route
               path="/billing/new"
@@ -208,6 +239,38 @@ export function AppRoutes() {
                   ]}
                 >
                   <CustomersPage />
+                </PermissionRoute>
+              }
+            />
+
+            <Route
+              path="/beats"
+              element={
+                <PermissionRoute
+                  requiredAnyPermissions={[
+                    'billing:create',
+                    'payments:record',
+                    'billing:view_history',
+                    'reports:export',
+                  ]}
+                >
+                  <BeatsPage />
+                </PermissionRoute>
+              }
+            />
+
+            <Route
+              path="/beats/:beatId"
+              element={
+                <PermissionRoute
+                  requiredAnyPermissions={[
+                    'billing:create',
+                    'payments:record',
+                    'billing:view_history',
+                    'reports:export',
+                  ]}
+                >
+                  <BeatDetailPage />
                 </PermissionRoute>
               }
             />

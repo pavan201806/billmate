@@ -182,6 +182,9 @@ export const createInvoicesService = (deps: InvoicesServiceDeps = {}) => {
               ...(customer.gstin ? { gstin: customer.gstin } : {}),
               ...(customer.address ? { address: customer.address } : {}),
               customerType: customer.customerType,
+              ...(customer.beatId ? { beatId: customer.beatId } : {}),
+              ...(customer.beatCode ? { beatCode: customer.beatCode } : {}),
+              ...(customer.beatName ? { beatName: customer.beatName } : {}),
             };
           }
 

@@ -31,6 +31,9 @@ export interface PaymentDTO {
     name: string;
     phone: string;
     customerType: InvoiceCustomerType;
+    beatId?: string;
+    beatCode?: string;
+    beatName?: string;
   };
   amountPaise: number;
   paymentMethod: InvoicePaymentMethod;
@@ -59,6 +62,9 @@ export interface PaymentInvoiceSnapshot {
     name: string;
     phone: string;
     customerType: InvoiceCustomerType;
+    beatId?: string;
+    beatCode?: string;
+    beatName?: string;
   };
   grandTotalPaise: number;
   amountPaidPaise: number;
@@ -84,6 +90,9 @@ export interface CreatePaymentRecordInput {
     name: string;
     phone: string;
     customerType: InvoiceCustomerType;
+    beatId?: string;
+    beatCode?: string;
+    beatName?: string;
   };
   amountPaise: number;
   paymentMethod: InvoicePaymentMethod;
@@ -149,6 +158,9 @@ const mapInvoiceSnapshot = (doc: IInvoice): PaymentInvoiceSnapshot => ({
     name: doc.customerSnapshot.name,
     phone: doc.customerSnapshot.phone,
     customerType: doc.customerSnapshot.customerType,
+    ...(doc.customerSnapshot.beatId ? { beatId: doc.customerSnapshot.beatId.toString() } : {}),
+    ...(doc.customerSnapshot.beatCode ? { beatCode: doc.customerSnapshot.beatCode } : {}),
+    ...(doc.customerSnapshot.beatName ? { beatName: doc.customerSnapshot.beatName } : {}),
   },
   grandTotalPaise: doc.grandTotalPaise,
   amountPaidPaise: doc.amountPaidPaise,
@@ -168,6 +180,9 @@ const mapPaymentBase = (doc: IPayment): Omit<PaymentRecord, 'allocations'> => ({
     name: doc.customerSnapshot.name,
     phone: doc.customerSnapshot.phone,
     customerType: doc.customerSnapshot.customerType,
+    ...(doc.customerSnapshot.beatId ? { beatId: doc.customerSnapshot.beatId.toString() } : {}),
+    ...(doc.customerSnapshot.beatCode ? { beatCode: doc.customerSnapshot.beatCode } : {}),
+    ...(doc.customerSnapshot.beatName ? { beatName: doc.customerSnapshot.beatName } : {}),
   },
   amountPaise: doc.amountPaise,
   paymentMethod: doc.paymentMethod,
@@ -284,7 +299,17 @@ export const mongoosePaymentsRepository: PaymentsRepository = {
           businessId: bid,
           receiptReference: data.receiptReference,
           customerId: data.customerId ? toObjectId(data.customerId) : null,
-          customerSnapshot: data.customerSnapshot,
+          customerSnapshot: {
+            customerCode: data.customerSnapshot.customerCode,
+            name: data.customerSnapshot.name,
+            phone: data.customerSnapshot.phone,
+            customerType: data.customerSnapshot.customerType,
+            ...(data.customerSnapshot.beatId
+              ? { beatId: toObjectId(data.customerSnapshot.beatId)! }
+              : {}),
+            ...(data.customerSnapshot.beatCode ? { beatCode: data.customerSnapshot.beatCode } : {}),
+            ...(data.customerSnapshot.beatName ? { beatName: data.customerSnapshot.beatName } : {}),
+          },
           amountPaise: data.amountPaise,
           paymentMethod: data.paymentMethod,
           paymentDate: data.paymentDate,
@@ -327,6 +352,18 @@ export const mongoosePaymentsRepository: PaymentsRepository = {
       const cid = toObjectId(query.customerId);
       if (cid) filter.customerId = cid;
     }
+    const andClauses: Record<string, unknown>[] = [];
+    if (query.beatId === 'UNASSIGNED') {
+      andClauses.push({
+        $or: [
+          { 'customerSnapshot.beatId': null },
+          { 'customerSnapshot.beatId': { $exists: false } },
+        ],
+      });
+    } else if (query.beatId) {
+      const beatOid = toObjectId(query.beatId);
+      if (beatOid) filter['customerSnapshot.beatId'] = beatOid;
+    }
     if (query.fromDate || query.toDate) {
       const dateCond: Record<string, string> = {};
       if (query.fromDate) dateCond.$gte = query.fromDate;
@@ -345,12 +382,17 @@ export const mongoosePaymentsRepository: PaymentsRepository = {
     }
     if (query.search?.trim()) {
       const safe = escapeRegex(query.search.trim());
-      filter.$or = [
-        { receiptReference: { $regex: safe, $options: 'i' } },
-        { transactionReference: { $regex: safe, $options: 'i' } },
-        { 'customerSnapshot.name': { $regex: safe, $options: 'i' } },
-        { 'customerSnapshot.phone': { $regex: safe, $options: 'i' } },
-      ];
+      andClauses.push({
+        $or: [
+          { receiptReference: { $regex: safe, $options: 'i' } },
+          { transactionReference: { $regex: safe, $options: 'i' } },
+          { 'customerSnapshot.name': { $regex: safe, $options: 'i' } },
+          { 'customerSnapshot.phone': { $regex: safe, $options: 'i' } },
+        ],
+      });
+    }
+    if (andClauses.length > 0) {
+      filter.$and = andClauses;
     }
 
     const skip = (query.page - 1) * query.limit;

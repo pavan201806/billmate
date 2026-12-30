@@ -31,6 +31,14 @@ export const listPaymentsQuerySchema = z.object({
   paymentMethod: z.enum(INVOICE_PAYMENT_METHODS).optional(),
   customerId: objectIdSchema.optional(),
   invoiceId: objectIdSchema.optional(),
+  beatId: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (val) => !val || val === 'UNASSIGNED' || /^[a-fA-F0-9]{24}$/.test(val),
+      'Invalid beat filter.',
+    ),
 });
 
 export const paymentAllocationItemSchema = z.object({

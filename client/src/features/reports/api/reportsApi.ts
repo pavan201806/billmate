@@ -1,6 +1,16 @@
 import { apiClient } from '../../../lib/apiClient';
 import type { ApiSuccess } from '../../../types/auth';
 
+export interface BeatSalesBreakdownDTO {
+  beatId: string | null;
+  beatCode: string;
+  beatName: string;
+  invoiceCount: number;
+  grossSalesPaise: number;
+  returnCreditsPaise: number;
+  netSalesPaise: number;
+}
+
 export interface SalesReportDTO {
   range: { from: string; to: string };
   summary: {
@@ -18,6 +28,14 @@ export interface SalesReportDTO {
     netSalesPaise: number;
     taxPaise: number;
   }>;
+  byBeat?: BeatSalesBreakdownDTO[];
+  byCustomer?: Array<{
+    customerId: string | null;
+    customerName: string;
+    invoiceCount: number;
+    grossSalesPaise: number;
+    netSalesPaise: number;
+  }>;
 }
 
 export interface CollectionsReportDTO {
@@ -27,15 +45,38 @@ export interface CollectionsReportDTO {
   outgoingRefundCount: number;
   byMethod: Array<{ method: string; count: number; amountPaise: number }>;
   trend: Array<{ dateKey: string; count: number; amountPaise: number }>;
+  byBeat?: Array<{
+    beatId: string | null;
+    beatCode: string;
+    beatName: string;
+    count: number;
+    amountPaise: number;
+  }>;
+  byCustomer?: Array<{
+    customerId: string | null;
+    customerName: string;
+    count: number;
+    amountPaise: number;
+  }>;
 }
 
 export type ReportExportType =
-  'sales' | 'collections' | 'outstanding' | 'purchases' | 'products' | 'customers' | 'inventory';
+  | 'sales'
+  | 'collections'
+  | 'outstanding'
+  | 'purchases'
+  | 'products'
+  | 'customers'
+  | 'inventory'
+  | 'beats';
 
 export interface OutstandingReportItemDTO {
   invoiceId: string;
   invoiceNumber: string;
   customerName: string;
+  beatId?: string | null;
+  beatCode?: string;
+  beatName?: string;
   dateKey: string;
   grandTotalPaise: number;
   amountPaidPaise: number;
@@ -44,9 +85,31 @@ export interface OutstandingReportItemDTO {
   paymentStatus: string;
 }
 
+export interface OutstandingByBeatDTO {
+  beatId: string | null;
+  beatCode: string;
+  beatName: string;
+  invoiceCount: number;
+  outstandingPaise: number;
+}
+
 export interface CustomerReportItemDTO {
   customerId: string | null;
   customerName: string;
+  beatId?: string | null;
+  beatCode?: string;
+  beatName?: string;
+  invoiceCount: number;
+  grossSalesPaise: number;
+  outstandingPaise: number;
+}
+
+export interface CustomerByBeatDTO {
+  beatId: string | null;
+  beatCode: string;
+  beatName: string;
+  customerCount: number;
+  activeCustomerCount: number;
   invoiceCount: number;
   grossSalesPaise: number;
   outstandingPaise: number;
@@ -63,25 +126,33 @@ export interface InventoryReportItemDTO {
 }
 
 export const reportsApi = {
-  async getSalesReport(from: string, to: string, granularity: 'day' | 'week' | 'month' = 'day') {
+  async getSalesReport(
+    from: string,
+    to: string,
+    granularity: 'day' | 'week' | 'month' = 'day',
+    beatId?: string,
+  ) {
     const res = await apiClient.get<ApiSuccess<SalesReportDTO>>('/reports/sales', {
-      params: { from, to, granularity },
+      params: { from, to, granularity, ...(beatId ? { beatId } : {}) },
     });
     return res.data.data;
   },
 
-  async getCollectionsReport(from: string, to: string) {
+  async getCollectionsReport(from: string, to: string, beatId?: string) {
     const res = await apiClient.get<ApiSuccess<CollectionsReportDTO>>('/reports/collections', {
-      params: { from, to },
+      params: { from, to, ...(beatId ? { beatId } : {}) },
     });
     return res.data.data;
   },
 
-  async getOutstandingReport() {
-    const res =
-      await apiClient.get<
-        ApiSuccess<{ totalOutstandingPaise: number; items: OutstandingReportItemDTO[] }>
-      >('/reports/outstanding');
+  async getOutstandingReport(beatId?: string) {
+    const res = await apiClient.get<
+      ApiSuccess<{
+        totalOutstandingPaise: number;
+        items: OutstandingReportItemDTO[];
+        byBeat?: OutstandingByBeatDTO[];
+      }>
+    >('/reports/outstanding', { params: beatId ? { beatId } : undefined });
     return res.data.data;
   },
 
@@ -116,10 +187,14 @@ export const reportsApi = {
     return res.data.data;
   },
 
-  async getCustomersReport(from: string, to: string) {
+  async getCustomersReport(from: string, to: string, beatId?: string) {
     const res = await apiClient.get<
-      ApiSuccess<{ range: { from: string; to: string }; items: CustomerReportItemDTO[] }>
-    >('/reports/customers', { params: { from, to } });
+      ApiSuccess<{
+        range: { from: string; to: string };
+        items: CustomerReportItemDTO[];
+        byBeat?: CustomerByBeatDTO[];
+      }>
+    >('/reports/customers', { params: { from, to, ...(beatId ? { beatId } : {}) } });
     return res.data.data;
   },
 
@@ -136,9 +211,14 @@ export const reportsApi = {
     return res.data.data;
   },
 
-  async exportCsv(type: ReportExportType, from: string, to: string): Promise<Blob> {
+  async exportCsv(
+    type: ReportExportType,
+    from: string,
+    to: string,
+    beatId?: string,
+  ): Promise<Blob> {
     const res = await apiClient.get<Blob>(`/reports/${type}/export`, {
-      params: { from, to },
+      params: { from, to, ...(beatId ? { beatId } : {}) },
       responseType: 'blob',
     });
     return res.data;

@@ -8,6 +8,7 @@ export const COUNTER_KEYS = [
   'RETURN',
   'REFUND',
   'CUSTOMER',
+  'BEAT',
 ] as const;
 
 export type CounterKey = (typeof COUNTER_KEYS)[number];

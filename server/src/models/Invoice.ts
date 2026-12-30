@@ -19,6 +19,9 @@ export interface IInvoiceCustomerSnapshot {
   gstin?: string;
   address?: string;
   customerType: InvoiceCustomerType;
+  beatId?: Types.ObjectId;
+  beatCode?: string;
+  beatName?: string;
 }
 
 export interface IInvoiceItemSnapshot {
@@ -86,6 +89,9 @@ const customerSnapshotSchema = new Schema<IInvoiceCustomerSnapshot>(
     gstin: { type: String, trim: true, maxlength: 20, default: undefined },
     address: { type: String, trim: true, maxlength: 250, default: undefined },
     customerType: { type: String, enum: INVOICE_CUSTOMER_TYPES, required: true },
+    beatId: { type: Schema.Types.ObjectId, ref: 'Beat', default: undefined },
+    beatCode: { type: String, trim: true, maxlength: 24, default: undefined },
+    beatName: { type: String, trim: true, maxlength: 120, default: undefined },
   },
   { _id: false },
 );
@@ -287,6 +293,7 @@ invoiceSchema.pre('findOneAndDelete', rejectDelete);
 invoiceSchema.index({ businessId: 1, invoiceNumber: 1 }, { unique: true });
 invoiceSchema.index({ businessId: 1, businessDateKey: -1, invoiceStatus: 1 });
 invoiceSchema.index({ businessId: 1, customerId: 1, invoiceStatus: 1 });
+invoiceSchema.index({ businessId: 1, 'customerSnapshot.beatId': 1, businessDateKey: -1 });
 invoiceSchema.index({
   businessId: 1,
   invoiceStatus: 1,

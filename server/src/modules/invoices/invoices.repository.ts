@@ -1,6 +1,7 @@
 import mongoose, { type ClientSession, Types } from 'mongoose';
 import {
   AuditLog,
+  Beat,
   Customer,
   Invoice,
   Product,
@@ -42,6 +43,9 @@ export interface InvoiceCustomerSnapshotDTO {
   gstin?: string;
   address?: string;
   customerType: InvoiceCustomerType;
+  beatId?: string;
+  beatCode?: string;
+  beatName?: string;
 }
 
 export interface InvoiceDTO {
@@ -101,6 +105,9 @@ export interface CustomerLookupRecord {
   address?: string;
   customerType: 'RETAIL' | 'WHOLESALE';
   status: 'ACTIVE' | 'INACTIVE';
+  beatId?: string | null;
+  beatCode?: string;
+  beatName?: string;
 }
 
 export interface ProductLookupRecord {
@@ -208,6 +215,9 @@ const mapCustomerSnapshot = (snap: IInvoiceCustomerSnapshot): InvoiceCustomerSna
   ...(snap.gstin ? { gstin: snap.gstin } : {}),
   ...(snap.address ? { address: snap.address } : {}),
   customerType: snap.customerType,
+  ...(snap.beatId ? { beatId: snap.beatId.toString() } : {}),
+  ...(snap.beatCode ? { beatCode: snap.beatCode } : {}),
+  ...(snap.beatName ? { beatName: snap.beatName } : {}),
 });
 
 const mapInvoice = (doc: IInvoice): InvoiceRecord => ({
@@ -280,6 +290,21 @@ export const mongooseInvoicesRepository: InvoicesRepository = {
     if (session) q.session(session);
     const doc = await q;
     if (!doc) return null;
+    let beatCode: string | undefined;
+    let beatName: string | undefined;
+    const beatIdStr = doc.beatId ? doc.beatId.toString() : null;
+    if (doc.beatId) {
+      const bq = Beat.findOne(
+        { _id: doc.beatId, businessId: bid },
+        { beatCode: 1, name: 1 },
+      ).lean();
+      if (session) bq.session(session);
+      const beatDoc = await bq;
+      if (beatDoc) {
+        beatCode = beatDoc.beatCode;
+        beatName = beatDoc.name;
+      }
+    }
     return {
       id: doc._id.toString(),
       customerCode: doc.customerCode,
@@ -289,6 +314,9 @@ export const mongooseInvoicesRepository: InvoicesRepository = {
       ...(doc.address ? { address: doc.address } : {}),
       customerType: doc.customerType,
       status: doc.status,
+      beatId: beatIdStr,
+      ...(beatCode ? { beatCode } : {}),
+      ...(beatName ? { beatName } : {}),
     };
   },
 
@@ -353,7 +381,19 @@ export const mongooseInvoicesRepository: InvoicesRepository = {
           businessId: bid,
           invoiceNumber: data.invoiceNumber,
           customerId: data.customerId ? toObjectId(data.customerId) : null,
-          customerSnapshot: data.customerSnapshot,
+          customerSnapshot: {
+            customerCode: data.customerSnapshot.customerCode,
+            name: data.customerSnapshot.name,
+            phone: data.customerSnapshot.phone,
+            ...(data.customerSnapshot.gstin ? { gstin: data.customerSnapshot.gstin } : {}),
+            ...(data.customerSnapshot.address ? { address: data.customerSnapshot.address } : {}),
+            customerType: data.customerSnapshot.customerType,
+            ...(data.customerSnapshot.beatId
+              ? { beatId: toObjectId(data.customerSnapshot.beatId)! }
+              : {}),
+            ...(data.customerSnapshot.beatCode ? { beatCode: data.customerSnapshot.beatCode } : {}),
+            ...(data.customerSnapshot.beatName ? { beatName: data.customerSnapshot.beatName } : {}),
+          },
           invoiceDate: data.invoiceDate,
           businessDateKey: data.businessDateKey,
           items: data.items.map((item) => ({
@@ -409,6 +449,18 @@ export const mongooseInvoicesRepository: InvoicesRepository = {
       const cid = toObjectId(query.customerId);
       if (cid) filter.customerId = cid;
     }
+    const andClauses: Record<string, unknown>[] = [];
+    if (query.beatId === 'UNASSIGNED') {
+      andClauses.push({
+        $or: [
+          { 'customerSnapshot.beatId': null },
+          { 'customerSnapshot.beatId': { $exists: false } },
+        ],
+      });
+    } else if (query.beatId) {
+      const beatOid = toObjectId(query.beatId);
+      if (beatOid) filter['customerSnapshot.beatId'] = beatOid;
+    }
     if (query.fromDate || query.toDate) {
       const range: Record<string, string> = {};
       if (query.fromDate) range.$gte = query.fromDate;
@@ -417,11 +469,16 @@ export const mongooseInvoicesRepository: InvoicesRepository = {
     }
     if (query.search) {
       const pattern = escapeRegex(query.search);
-      filter.$or = [
-        { invoiceNumber: { $regex: pattern, $options: 'i' } },
-        { 'customerSnapshot.name': { $regex: pattern, $options: 'i' } },
-        { 'customerSnapshot.phone': { $regex: pattern, $options: 'i' } },
-      ];
+      andClauses.push({
+        $or: [
+          { invoiceNumber: { $regex: pattern, $options: 'i' } },
+          { 'customerSnapshot.name': { $regex: pattern, $options: 'i' } },
+          { 'customerSnapshot.phone': { $regex: pattern, $options: 'i' } },
+        ],
+      });
+    }
+    if (andClauses.length > 0) {
+      filter.$and = andClauses;
     }
 
     const sortDir = query.sortOrder === 'asc' ? 1 : -1;

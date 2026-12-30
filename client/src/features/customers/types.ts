@@ -12,6 +12,15 @@ export type CustomerSortField = 'name' | 'createdAt' | 'creditLimit' | 'openingB
  * Canonical Customer model shared by Customer Management and New Billing (POS).
  * All monetary fields are stored strictly in integer paise (₹1 = 100 paise).
  */
+export interface CustomerBeatRef {
+  id: string;
+  beatCode: string;
+  name: string;
+  area?: string;
+  assignedSalespersonName?: string;
+  status: 'Active' | 'Inactive';
+}
+
 export interface Customer {
   id: string;
   customerCode: string;
@@ -24,8 +33,10 @@ export interface Customer {
   creditLimitPaise?: number;
   /** Explicit opening receivable balance stored separately from invoice-derived dues. */
   openingBalancePaise?: number;
-  /** Derived live outstanding balance (openingBalancePaise + active invoice dues once Tasks 4/5/8 ship). */
+  /** Derived live outstanding balance (openingBalancePaise + active invoice dues). */
   outstandingBalancePaise: number;
+  beatId?: string | null;
+  beat?: CustomerBeatRef;
   status: CustomerStatus;
   createdAt: string;
   updatedAt: string;
@@ -42,6 +53,7 @@ export interface CreateCustomerInput {
   gstin?: string;
   creditLimitPaise?: number;
   openingBalancePaise?: number;
+  beatId?: string | null;
 }
 
 export interface UpdateCustomerInput {
@@ -53,6 +65,7 @@ export interface UpdateCustomerInput {
   address?: string;
   gstin?: string;
   creditLimitPaise?: number;
+  beatId?: string | null;
 }
 
 export interface CustomerListQuery {
@@ -60,6 +73,7 @@ export interface CustomerListQuery {
   limit?: number;
   search?: string;
   customerType?: BackendCustomerType;
+  beatId?: string;
   balanceStatus?: 'DUE' | 'SETTLED';
   status?: 'ACTIVE' | 'INACTIVE' | 'ALL';
   sortBy?: CustomerSortField;

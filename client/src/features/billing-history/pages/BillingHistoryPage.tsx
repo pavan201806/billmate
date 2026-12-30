@@ -3,6 +3,8 @@ import { PageContainer } from '../../../components/layout/PageContainer';
 import { PageHeader } from '../../../components/layout/PageHeader';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { extractApiError } from '../../../lib/apiClient';
+import { beatsApi } from '../../beats/api/beatsApi';
+import type { BeatOption } from '../../beats/types';
 import { invoicesApi } from '../../billing/api/invoicesApi';
 import type { PaymentMethod } from '../../billing/types';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
@@ -52,7 +54,24 @@ export function BillingHistoryPage() {
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<'All' | PaymentStatus>('All');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState<'All' | InvoiceStatus>('All');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState<'All' | PaymentMethod>('All');
+  const [beatFilter, setBeatFilter] = useState<string>('');
+  const [beatOptions, setBeatOptions] = useState<BeatOption[]>([]);
   const [pageSize, setPageSize] = useState(5);
+
+  useEffect(() => {
+    let active = true;
+    beatsApi
+      .listBeatOptions(true)
+      .then((list) => {
+        if (active) setBeatOptions(list);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [currentPage, setCurrentPage] = useState(1);
 
   const [invoices, setInvoices] = useState<BillingHistoryInvoice[]>([]);
@@ -86,6 +105,7 @@ export function BillingHistoryPage() {
         paymentStatus: paymentStatusFilter === 'All' ? undefined : paymentStatusFilter,
         invoiceStatus: invoiceStatusFilter === 'All' ? undefined : invoiceStatusFilter,
         paymentMethod: paymentMethodFilter === 'All' ? undefined : paymentMethodFilter,
+        beatId: beatFilter || undefined,
         sortBy: 'invoiceDate',
         sortOrder: 'desc',
       });
@@ -110,6 +130,7 @@ export function BillingHistoryPage() {
     paymentStatusFilter,
     invoiceStatusFilter,
     paymentMethodFilter,
+    beatFilter,
   ]);
 
   useEffect(() => {
@@ -124,7 +145,8 @@ export function BillingHistoryPage() {
     toDate !== '' ||
     paymentStatusFilter !== 'All' ||
     invoiceStatusFilter !== 'All' ||
-    paymentMethodFilter !== 'All';
+    paymentMethodFilter !== 'All' ||
+    beatFilter !== '';
 
   const handleClearFilters = () => {
     setSearchQuery('');
@@ -134,6 +156,7 @@ export function BillingHistoryPage() {
     setPaymentStatusFilter('All');
     setInvoiceStatusFilter('All');
     setPaymentMethodFilter('All');
+    setBeatFilter('');
     setCurrentPage(1);
   };
 
@@ -417,21 +440,41 @@ export function BillingHistoryPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                <select
-                  aria-label="Filter by payment method"
-                  value={paymentMethodFilter}
-                  onChange={(e) => {
-                    setPaymentMethodFilter(e.target.value as 'All' | PaymentMethod);
-                    setCurrentPage(1);
-                  }}
-                  className="px-3 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
-                >
-                  <option value="All">All Payment Methods</option>
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Card">Card</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                </select>
+                <div className="flex flex-wrap items-center gap-gutter-sm">
+                  <select
+                    aria-label="Filter by payment method"
+                    value={paymentMethodFilter}
+                    onChange={(e) => {
+                      setPaymentMethodFilter(e.target.value as 'All' | PaymentMethod);
+                      setCurrentPage(1);
+                    }}
+                    className="px-3 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                  >
+                    <option value="All">All Payment Methods</option>
+                    <option value="Cash">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Card">Card</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                  </select>
+
+                  <select
+                    aria-label="Filter invoices by beat"
+                    value={beatFilter}
+                    onChange={(e) => {
+                      setBeatFilter(e.target.value);
+                      setCurrentPage(1);
+                    }}
+                    className="px-3 py-1.5 rounded bg-light-surface border border-light-outline-variant font-body text-body-sm text-light-on-surface focus:border-light-primary-container focus:ring-1 focus:ring-light-primary-container focus:outline-none"
+                  >
+                    <option value="">All Beats</option>
+                    <option value="UNASSIGNED">Unassigned / Walk-in</option>
+                    {beatOptions.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name} ({b.beatCode}){b.status === 'Inactive' ? ' — Inactive' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
                 {hasActiveFilters && (
                   <button
@@ -544,6 +587,7 @@ export function BillingHistoryPage() {
                               </span>
                               <span className="font-body text-label-sm text-light-on-surface-variant whitespace-nowrap">
                                 {invoice.customerType}
+                                {invoice.beatName ? ` • ${invoice.beatName}` : ''}
                               </span>
                             </div>
                           </td>
