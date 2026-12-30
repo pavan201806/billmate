@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import type { Request, Response } from 'express';
-import { parseTrustProxySetting } from '../src/config/env';
+import { createApp } from '../src/app';
+import { env, normalizeOrigin, parseTrustProxySetting } from '../src/config/env';
 import { ConsoleMailerAdapter, createMailer, ResendMailerAdapter } from '../src/config/mailer';
 import { createOriginCheck } from '../src/middleware/originCheck';
+import { ROLE_DEFAULT_PERMISSIONS } from '../src/modules/auth/auth.constants';
 import { AppError } from '../src/utils/AppError';
+import { hashPassword } from '../src/utils/password';
+import { InMemoryAuthRepository } from './helpers/inMemoryAuthRepo';
 
 const runOriginCheck = (
   headers: Record<string, string>,
@@ -36,7 +41,10 @@ describe('Vercel proxy configuration & Render TRUST_PROXY compatibility', () => 
       parsed.rewrites[spaIdx].source.includes('(?!api/)'),
       'SPA fallback should explicitly exclude /api/',
     );
-    assert.match(parsed.rewrites[apiIdx].destination, /^https:\/\/.+\/api\/:path\*$/);
+    assert.equal(
+      parsed.rewrites[apiIdx].destination,
+      'https://billmate-54zq.onrender.com/api/:path*',
+    );
   });
 
   it('parses Render TRUST_PROXY=1 as explicit hop count 1', () => {
@@ -86,6 +94,131 @@ describe('originCheck with Vercel same-origin proxy requests', () => {
 
     const evilOrigin = await runOriginCheck({ origin: 'https://evil.example.com' }, allowed);
     assert.ok(evilOrigin instanceof AppError && evilOrigin.statusCode === 403);
+  });
+
+  it('normalizes production Vercel origin, rejects malformed/missing origins, and keeps CORS/CSRF aligned', async () => {
+    const prodOrigin = 'https://billmate-blond.vercel.app';
+    assert.equal(normalizeOrigin('HTTPS://BillMate-Blond.vercel.app/login'), prodOrigin);
+    assert.equal(normalizeOrigin('not-a-valid-url'), null);
+    assert.equal(normalizeOrigin('ftp://billmate-blond.vercel.app'), null);
+    assert.equal(normalizeOrigin('null'), null);
+
+    // Rejects missing and malformed origins strictly
+    const missing = await runOriginCheck({}, [prodOrigin]);
+    assert.ok(missing instanceof AppError && missing.code === 'ORIGIN_NOT_ALLOWED');
+    const malformed = await runOriginCheck({ origin: 'not-a-url' }, [prodOrigin]);
+    assert.ok(malformed instanceof AppError && malformed.code === 'ORIGIN_NOT_ALLOWED');
+    const directCrossSite = await runOriginCheck(
+      { origin: prodOrigin, 'sec-fetch-site': 'cross-site' },
+      [prodOrigin],
+    );
+    assert.ok(directCrossSite instanceof AppError && directCrossSite.code === 'ORIGIN_NOT_ALLOWED');
+
+    // Full HTTP regression test for same-origin Vercel proxy login, unknown origin, and CSRF
+    const prevSecret = env.JWT_ACCESS_SECRET;
+    env.JWT_ACCESS_SECRET = 'origin-regression-test-secret-32-chars-min!!';
+    const authRepo = new InMemoryAuthRepository();
+    const biz = authRepo.seedBusiness({
+      name: 'BillMate Prod Test',
+      code: 'BMPT',
+      status: 'ACTIVE',
+    });
+    const role = authRepo.seedRole({
+      businessId: biz.id,
+      key: 'OWNER',
+      name: 'Owner',
+      defaultPermissions: ROLE_DEFAULT_PERMISSIONS.OWNER,
+    });
+    authRepo.seedUser({
+      businessId: biz.id,
+      roleId: role.id,
+      fullName: 'Prod Tester',
+      username: 'prod.owner',
+      phone: '9876543210',
+      passwordHash: await hashPassword('ProdTestPass123'),
+      grantedPermissions: [],
+      revokedPermissions: [],
+      status: 'ACTIVE',
+    });
+
+    const application = createApp({
+      auth: {
+        repo: authRepo,
+        allowedOriginsProvider: () => ['HTTPS://BillMate-Blond.vercel.app/'],
+      },
+    });
+    const server = http.createServer(application);
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      // 1. Bootstrap CSRF cookie (same-origin proxy)
+      const csrfRes = await fetch(`${baseUrl}/api/v1/auth/csrf`, {
+        headers: { Origin: prodOrigin, 'Sec-Fetch-Site': 'same-origin' },
+      });
+      assert.equal(csrfRes.status, 200);
+      assert.equal(csrfRes.headers.get('access-control-allow-origin'), prodOrigin);
+      const csrfJson = (await csrfRes.json()) as { data: { csrfToken: string } };
+      const cookieHeader = csrfRes.headers
+        .getSetCookie()
+        .map((c) => c.split(';')[0])
+        .join('; ');
+
+      // 2. Production origin via same-origin proxy + valid CSRF succeeds
+      const loginOk = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: prodOrigin,
+          'Sec-Fetch-Site': 'same-origin',
+          Cookie: cookieHeader,
+          'X-CSRF-Token': csrfJson.data.csrfToken,
+        },
+        body: JSON.stringify({ identifier: 'prod.owner', password: 'ProdTestPass123' }),
+      });
+      assert.equal(loginOk.status, 200);
+      assert.equal(loginOk.headers.get('access-control-allow-origin'), prodOrigin);
+
+      // 3. Same production origin WITHOUT CSRF token is rejected
+      const missingCsrf = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: prodOrigin,
+          'Sec-Fetch-Site': 'same-origin',
+          Cookie: cookieHeader,
+        },
+        body: JSON.stringify({ identifier: 'prod.owner', password: 'ProdTestPass123' }),
+      });
+      assert.equal(missingCsrf.status, 403);
+      assert.equal(
+        ((await missingCsrf.json()) as { error: { code: string } }).error.code,
+        'CSRF_TOKEN_INVALID',
+      );
+
+      // 4. Unknown origin is rejected by originCheck
+      const unknownOrigin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://evil.example.com',
+          'Sec-Fetch-Site': 'same-origin',
+          Cookie: cookieHeader,
+          'X-CSRF-Token': csrfJson.data.csrfToken,
+        },
+        body: JSON.stringify({ identifier: 'prod.owner', password: 'ProdTestPass123' }),
+      });
+      assert.equal(unknownOrigin.status, 403);
+      assert.equal(
+        ((await unknownOrigin.json()) as { error: { code: string } }).error.code,
+        'ORIGIN_NOT_ALLOWED',
+      );
+    } finally {
+      server.closeAllConnections?.();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      env.JWT_ACCESS_SECRET = prevSecret;
+    }
   });
 });
 

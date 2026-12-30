@@ -123,10 +123,29 @@ if (!parsed.success) {
 
 export const env: EnvConfig = parsed.data;
 
+/**
+ * Normalizes an HTTP origin (or Referer URL) to lowercase `scheme://host[:port]`.
+ * Returns `null` for missing, `"null"`, or malformed values.
+ */
+export const normalizeOrigin = (value: string | undefined | null): string | null => {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === 'null') return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
 export const getAllowedOrigins = (): string[] => {
   const raw = env.ALLOWED_ORIGINS ? env.ALLOWED_ORIGINS.split(',') : [env.CLIENT_ORIGIN];
   const normalized = raw
-    .map((origin) => origin.trim().replace(/\/$/, ''))
-    .filter((origin) => origin.length > 0);
+    .map((origin) => normalizeOrigin(origin))
+    .filter((origin): origin is string => origin !== null);
   return Array.from(new Set(normalized));
 };

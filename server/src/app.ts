@@ -3,7 +3,7 @@ import cors from 'cors';
 import express, { type Express, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
-import { env, getAllowedOrigins, parseTrustProxySetting } from './config/env';
+import { env, getAllowedOrigins, normalizeOrigin, parseTrustProxySetting } from './config/env';
 import { getDatabaseStatus, type DatabaseStatus } from './database/mongoose';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import { createAuthRouter, type AuthRouterDeps } from './modules/auth';
@@ -81,8 +81,15 @@ export const createApp = (options: CreateAppOptions = {}): Express => {
           callback(null, true);
           return;
         }
-        const allowed = allowedOriginsProvider();
-        if (allowed.includes(origin.replace(/\/$/, ''))) {
+        const normalizedOrigin = normalizeOrigin(origin);
+        if (!normalizedOrigin) {
+          callback(null, false);
+          return;
+        }
+        const allowed = allowedOriginsProvider()
+          .map((item) => normalizeOrigin(item))
+          .filter((item): item is string => item !== null);
+        if (allowed.includes(normalizedOrigin)) {
           callback(null, true);
           return;
         }
