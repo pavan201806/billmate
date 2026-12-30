@@ -16,6 +16,7 @@ import {
   formatShortDate,
   getTodayDateKey,
 } from '../../reports/utils/dateRangeUtils';
+import { DailyStockRegisterCharts } from './DailyStockRegisterCharts';
 
 export type DailyRegisterDisplayMode = 'full' | 'accountant' | 'sales';
 
@@ -475,6 +476,9 @@ export function DailyStockRegisterSection({
             )}
           </div>
         )}
+
+        {/* Visual Analytics derived directly from the same StockMovement ledger */}
+        {register && <DailyStockRegisterCharts register={register} mode={mode} />}
 
         {/* Reconciliation Warning (Admin full mode only) */}
         {mode === 'full' && register && register.summary.unreconciledCount > 0 && (

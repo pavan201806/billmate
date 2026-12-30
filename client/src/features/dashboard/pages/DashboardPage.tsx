@@ -8,6 +8,7 @@ import { useAuthStore } from '../../auth/store/useAuthStore';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
 import { dashboardApi, type DashboardSummaryDTO } from '../api/dashboardApi';
 import { AccountantDashboardView } from '../components/AccountantDashboardView';
+import { AdminAnalyticsSection } from '../components/AdminAnalyticsSection';
 import { DailyStockRegisterSection } from '../components/DailyStockRegisterSection';
 import { NormalSalesDashboardView } from '../components/NormalSalesDashboardView';
 import { useDashboardViewStore } from '../store/useDashboardViewStore';
@@ -373,6 +374,8 @@ export function DashboardPage() {
                 </Link>
               )}
             </section>
+
+            <AdminAnalyticsSection />
           </>
         )}
       </div>

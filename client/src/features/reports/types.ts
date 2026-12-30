@@ -4,7 +4,13 @@ import type { PaymentRecord } from '../payments/types';
 import type { Product } from '../products/types';
 
 export type DateRangePreset =
-  'today' | 'last_7_days' | 'last_30_days' | 'this_month' | 'previous_month' | 'custom';
+  | 'today'
+  | 'last_7_days'
+  | 'last_30_days'
+  | 'this_month'
+  | 'previous_month'
+  | 'this_year'
+  | 'custom';
 
 export interface ResolvedDateRange {
   preset: DateRangePreset;

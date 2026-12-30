@@ -121,6 +121,10 @@ export const resolveDateRange = (
       to = prevEnd;
       break;
     }
+    case 'this_year':
+      from = toDateKeyFromParts(year, 0, 1);
+      to = referenceDateKey;
+      break;
     case 'custom': {
       from =
         customFrom && parseDateKey(customFrom) ? customFrom : toDateKeyFromParts(year, month, 1);
@@ -140,6 +144,57 @@ export const DATE_RANGE_PRESETS: readonly { value: DateRangePreset; label: strin
   { value: 'last_7_days', label: 'Last 7 Days' },
   { value: 'last_30_days', label: 'Last 30 Days' },
   { value: 'this_month', label: 'This Month' },
-  { value: 'previous_month', label: 'Previous Month' },
+  { value: 'previous_month', label: 'Last Month' },
+  { value: 'this_year', label: 'This Year' },
   { value: 'custom', label: 'Custom Range' },
 ] as const;
+
+export interface TimeBucket {
+  key: string;
+  label: string;
+  dateKeys: string[];
+}
+
+/**
+ * Generates ordered Daily / Weekly / Monthly buckets covering `[from, to]`.
+ * Caps daily buckets cleanly when a range spans more than 366 days.
+ */
+export const buildTimeBuckets = (
+  from: string,
+  to: string,
+  granularity: TrendGranularity,
+): TimeBucket[] => {
+  const start = parseDateKey(from);
+  const end = parseDateKey(to);
+  if (!start || !end || start > end) return [];
+
+  const buckets = new Map<string, TimeBucket>();
+  let cursor = from;
+  let guard = 0;
+
+  while (cursor <= to && guard < 367) {
+    guard += 1;
+    let key = cursor;
+    let label = formatDayMonth(cursor);
+
+    if (granularity === 'week') {
+      const d = parseDateKey(cursor)!;
+      const dow = (d.getDay() + 6) % 7; // Monday = 0
+      key = addDaysToDateKey(cursor, -dow);
+      label = `Wk ${formatDayMonth(key)}`;
+    } else if (granularity === 'month') {
+      key = cursor.slice(0, 7);
+      label = formatMonthYear(`${key}-01`);
+    }
+
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.dateKeys.push(cursor);
+    } else {
+      buckets.set(key, { key, label, dateKeys: [cursor] });
+    }
+    cursor = addDaysToDateKey(cursor, 1);
+  }
+
+  return Array.from(buckets.values());
+};

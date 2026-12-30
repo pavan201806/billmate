@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ChartCard } from '../../../components/charts/ChartCard';
+import {
+  CHART_PALETTE,
+  formatCompactINR,
+  SERIES_COLORS,
+} from '../../../components/charts/chartFormatters';
+import { HorizontalBarChart } from '../../../components/charts/HorizontalBarChart';
+import { InteractiveBarChart } from '../../../components/charts/InteractiveBarChart';
+import { InteractiveDonutChart } from '../../../components/charts/InteractiveDonutChart';
+import { InteractiveLineChart } from '../../../components/charts/InteractiveLineChart';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
@@ -8,29 +18,16 @@ import { invoicesApi } from '../../billing/api/invoicesApi';
 import { formatPaiseToINR } from '../../billing/utils/billingCalculations';
 import { paymentsApi } from '../../payments/api/paymentsApi';
 import type { PaymentRecord } from '../../payments/types';
-import {
-  reportsApi,
-  type CollectionsReportDTO,
-  type SalesReportDTO,
-} from '../../reports/api/reportsApi';
-import {
-  addDaysToDateKey,
-  formatDayMonth,
-  getTodayDateKey,
-} from '../../reports/utils/dateRangeUtils';
+import { DateRangeFilterBar } from '../../reports/components/DateRangeFilterBar';
+import type { TrendGranularity } from '../../reports/types';
+import { buildTimeBuckets } from '../../reports/utils/dateRangeUtils';
 import type { DashboardSummaryDTO } from '../api/dashboardApi';
+import { useDashboardAnalytics } from '../hooks/useDashboardAnalytics';
 
 interface AccountantDashboardViewProps {
   summary: DashboardSummaryDTO | null;
   isSummaryLoading: boolean;
 }
-
-const formatCompactRupees = (paise: number): string => {
-  const rupees = Math.round(paise) / 100;
-  if (rupees >= 100_000) return `₹${(rupees / 100_000).toFixed(1)}L`;
-  if (rupees >= 1_000) return `₹${(rupees / 1_000).toFixed(rupees >= 10_000 ? 0 : 1)}k`;
-  return formatPaiseToINR(paise);
-};
 
 const formatIsoDate = (iso: string): string => {
   try {
@@ -50,10 +47,17 @@ const PAYMENT_STATUS_BADGE: Record<BillingHistoryInvoice['paymentStatus'], strin
   Pending: 'bg-light-error-container text-light-error',
 };
 
+const GRANULARITY_OPTIONS: readonly { key: TrendGranularity; label: string }[] = [
+  { key: 'day', label: 'Daily' },
+  { key: 'week', label: 'Weekly' },
+  { key: 'month', label: 'Monthly' },
+];
+
 export function AccountantDashboardView({
   summary,
   isSummaryLoading,
 }: AccountantDashboardViewProps) {
+  const navigate = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canViewInvoices = hasPermission('billing:view_history');
   const canRecordPayments = hasPermission('payments:record');
@@ -61,70 +65,135 @@ export function AccountantDashboardView({
 
   const [recentInvoices, setRecentInvoices] = useState<BillingHistoryInvoice[]>([]);
   const [recentPayments, setRecentPayments] = useState<PaymentRecord[]>([]);
-  const [salesTrend, setSalesTrend] = useState<SalesReportDTO | null>(null);
-  const [collectionsTrend, setCollectionsTrend] = useState<CollectionsReportDTO | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
 
-  const loadAccountantData = useCallback(async () => {
+  const analytics = useDashboardAnalytics({
+    defaultPreset: 'last_7_days',
+    includeOutstanding: true,
+  });
+
+  const loadAccountantTables = useCallback(async () => {
     setIsLoadingDetails(true);
     setDetailsError(null);
-    const todayKey = getTodayDateKey();
-    const fromKey = addDaysToDateKey(todayKey, -6);
-
     try {
-      const [invRes, payRes, salesRes, colRes] = await Promise.all([
+      const [invRes, payRes] = await Promise.all([
         canViewInvoices
           ? invoicesApi.listInvoices({ limit: 5, sortBy: 'invoiceDate', sortOrder: 'desc' })
           : Promise.resolve(null),
         canRecordPayments ? paymentsApi.listPayments({ limit: 5 }) : Promise.resolve(null),
-        canViewReports
-          ? reportsApi.getSalesReport(fromKey, todayKey, 'day')
-          : Promise.resolve(null),
-        canViewReports ? reportsApi.getCollectionsReport(fromKey, todayKey) : Promise.resolve(null),
       ]);
-
       setRecentInvoices(invRes?.items ?? []);
       setRecentPayments(payRes?.items ?? []);
-      setSalesTrend(salesRes);
-      setCollectionsTrend(colRes);
     } catch (err) {
       setDetailsError(extractApiError(err).message);
     } finally {
       setIsLoadingDetails(false);
     }
-  }, [canViewInvoices, canRecordPayments, canViewReports]);
+  }, [canViewInvoices, canRecordPayments]);
 
   useEffect(() => {
-    void loadAccountantData();
-  }, [loadAccountantData]);
+    void loadAccountantTables();
+  }, [loadAccountantTables]);
 
-  const trendPoints = useMemo(() => {
-    if (!canViewReports || (!salesTrend && !collectionsTrend)) return [];
-    const todayKey = getTodayDateKey();
-    const salesMap = new Map((salesTrend?.trend ?? []).map((t) => [t.dateKey, t.netSalesPaise]));
-    const colMap = new Map((collectionsTrend?.trend ?? []).map((t) => [t.dateKey, t.amountPaise]));
-    const points: Array<{
-      dateKey: string;
-      label: string;
-      salesPaise: number;
-      collectedPaise: number;
-    }> = [];
-    for (let offset = -6; offset <= 0; offset += 1) {
-      const key = addDaysToDateKey(todayKey, offset);
-      points.push({
-        dateKey: key,
-        label: formatDayMonth(key),
-        salesPaise: salesMap.get(key) ?? 0,
-        collectedPaise: colMap.get(key) ?? 0,
-      });
+  const bucketedSeries = useMemo(() => {
+    if (!canViewReports) return [];
+    const buckets = buildTimeBuckets(
+      analytics.resolvedRange.from,
+      analytics.resolvedRange.to,
+      analytics.granularity,
+    );
+    const salesMap = new Map((analytics.data.sales?.trend ?? []).map((t) => [t.dateKey, t]));
+    const colMap = new Map((analytics.data.collections?.trend ?? []).map((t) => [t.dateKey, t]));
+
+    return buckets.map((b) => {
+      let netSalesPaise = 0;
+      let returnCreditsPaise = 0;
+      let collectedPaise = 0;
+      for (const dk of b.dateKeys) {
+        const s = salesMap.get(dk);
+        if (s) {
+          netSalesPaise += s.netSalesPaise;
+          returnCreditsPaise += s.returnCreditsPaise;
+        }
+        const c = colMap.get(dk);
+        if (c) collectedPaise += c.amountPaise;
+      }
+      return {
+        label: b.label,
+        netSalesPaise,
+        returnCreditsPaise,
+        collectedPaise,
+      };
+    });
+  }, [
+    canViewReports,
+    analytics.data.sales,
+    analytics.data.collections,
+    analytics.resolvedRange.from,
+    analytics.resolvedRange.to,
+    analytics.granularity,
+  ]);
+
+  const outstandingByCustomer = useMemo(() => {
+    const map = new Map<string, { name: string; amountPaise: number; count: number }>();
+    for (const inv of analytics.data.outstanding?.items ?? []) {
+      const prev = map.get(inv.customerName);
+      if (prev) {
+        prev.amountPaise += inv.effectiveBalanceDuePaise;
+        prev.count += 1;
+      } else {
+        map.set(inv.customerName, {
+          name: inv.customerName,
+          amountPaise: inv.effectiveBalanceDuePaise,
+          count: 1,
+        });
+      }
     }
-    return points;
-  }, [canViewReports, salesTrend, collectionsTrend]);
+    return Array.from(map.values())
+      .sort((a, b) => b.amountPaise - a.amountPaise)
+      .slice(0, 8);
+  }, [analytics.data.outstanding]);
 
-  const maxTrendPaise = trendPoints.reduce(
-    (max, p) => Math.max(max, p.salesPaise, p.collectedPaise),
-    0,
+  const methodSlices = useMemo(
+    () =>
+      (analytics.data.collections?.byMethod ?? [])
+        .filter((m) => m.amountPaise > 0)
+        .map((m, i) => ({
+          id: m.method,
+          label: m.method.replace('_', ' '),
+          value: m.amountPaise,
+          displayValue: formatCompactINR(m.amountPaise),
+          color: SERIES_COLORS[i % SERIES_COLORS.length],
+        })),
+    [analytics.data.collections],
+  );
+
+  const granularityToggle = (
+    <div
+      role="group"
+      aria-label="Accountant chart granularity"
+      className="inline-flex rounded border border-light-outline-variant bg-light-surface-container-low p-0.5"
+    >
+      {GRANULARITY_OPTIONS.map((opt) => {
+        const active = analytics.granularity === opt.key;
+        return (
+          <button
+            key={opt.key}
+            type="button"
+            aria-pressed={active}
+            onClick={() => analytics.setGranularity(opt.key)}
+            className={`px-2 py-1 rounded-sm font-label text-label-sm transition-colors ${
+              active
+                ? 'bg-light-surface text-light-primary shadow-sm'
+                : 'text-light-on-surface-variant hover:text-light-on-surface'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
   );
 
   return (
@@ -141,7 +210,7 @@ export function AccountantDashboardView({
           </div>
           <button
             type="button"
-            onClick={() => void loadAccountantData()}
+            onClick={() => void loadAccountantTables()}
             className="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface text-light-primary font-label text-label-sm hover:bg-light-primary-tint whitespace-nowrap"
           >
             Retry
@@ -226,100 +295,168 @@ export function AccountantDashboardView({
         </div>
       )}
 
-      {/* 7-Day Financial Trends (strictly gated by reports:export) */}
+      {/* Visual Financial Analytics (strictly gated by reports:export) */}
       {canViewReports && (
-        <section
-          aria-labelledby="accountant-trends-heading"
-          className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-            <div>
-              <h2
-                id="accountant-trends-heading"
-                className="font-headline text-headline-sm text-light-on-surface"
-              >
-                Financial Trends (Last 7 Days)
-              </h2>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                Daily net sales vs payment collections
-              </p>
-            </div>
-            <div className="flex items-center gap-gutter-md shrink-0">
-              <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-on-surface-variant">
-                <span
-                  className="w-2.5 h-2.5 rounded-sm bg-light-primary-container"
-                  aria-hidden="true"
-                />
-                Net Sales
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-label text-label-sm text-light-on-surface-variant">
-                <span className="w-2.5 h-2.5 rounded-sm bg-success" aria-hidden="true" />
-                Collections
-              </span>
-            </div>
+        <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
+          <DateRangeFilterBar
+            preset={analytics.preset}
+            customFrom={analytics.customFrom}
+            customTo={analytics.customTo}
+            resolvedRange={analytics.resolvedRange}
+            onPresetChange={analytics.setPreset}
+            onCustomFromChange={analytics.setCustomFrom}
+            onCustomToChange={analytics.setCustomTo}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter-md lg:gap-gutter-lg">
+            <ChartCard
+              className="xl:col-span-7"
+              title="Financial Trends (Sales vs Collections)"
+              description={`Net invoiced sales vs actual receipts (${analytics.resolvedRange.label})`}
+              headingId="accountant-trends-heading"
+              legend={[
+                { label: 'Net Sales', color: CHART_PALETTE.primary },
+                { label: 'Collections', color: CHART_PALETTE.success },
+              ]}
+              headerRight={granularityToggle}
+              isLoading={analytics.isLoading}
+              error={analytics.error}
+              onRetry={analytics.retry}
+              isEmpty={bucketedSeries.every((b) => b.netSalesPaise === 0 && b.collectedPaise === 0)}
+              emptyTitle="No sales or collections in this period"
+            >
+              <InteractiveBarChart
+                ariaLabel="Sales versus collections grouped bar chart"
+                labels={bucketedSeries.map((b) => b.label)}
+                series={[
+                  {
+                    key: 'sales',
+                    label: 'Net Sales',
+                    color: CHART_PALETTE.primary,
+                    values: bucketedSeries.map((b) => b.netSalesPaise),
+                  },
+                  {
+                    key: 'collections',
+                    label: 'Collections',
+                    color: CHART_PALETTE.success,
+                    values: bucketedSeries.map((b) => b.collectedPaise),
+                  },
+                ]}
+                valueFormatter={formatPaiseToINR}
+                axisFormatter={formatCompactINR}
+                onBarClick={() => navigate('/collections')}
+              />
+            </ChartCard>
+
+            <ChartCard
+              className="xl:col-span-5"
+              title="Payment Method Distribution"
+              description="Collected amount share by payment mode"
+              headingId="acc-method-donut-heading"
+              isLoading={analytics.isLoading}
+              error={analytics.error}
+              onRetry={analytics.retry}
+              isEmpty={methodSlices.length === 0}
+              emptyTitle="No payment receipts in this period"
+            >
+              <InteractiveDonutChart
+                ariaLabel="Payment method distribution donut chart"
+                centerLabel="Collected"
+                centerValue={formatCompactINR(analytics.data.collections?.totalCollectedPaise ?? 0)}
+                slices={methodSlices}
+                onSliceClick={() => navigate('/collections')}
+              />
+            </ChartCard>
           </div>
 
-          {isLoadingDetails && trendPoints.length === 0 ? (
-            <div className="h-44 flex items-center justify-center font-body text-body-sm text-light-on-surface-variant">
-              Loading trend data...
-            </div>
-          ) : maxTrendPaise === 0 ? (
-            <div className="min-h-[140px] rounded bg-light-surface-container-low border border-dashed border-light-outline-variant flex flex-col items-center justify-center p-gutter-md text-center gap-1">
-              <span
-                className="material-symbols-outlined text-[24px] text-light-outline"
-                aria-hidden="true"
-              >
-                trending_up
-              </span>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                No sales or collections recorded in the last 7 days.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto pb-1">
-              <div
-                role="img"
-                aria-label="Last 7 days comparison of net sales and payment collections"
-                className="flex items-end gap-3 h-44 pt-6 border-b border-light-outline-variant pb-2 min-w-[360px]"
-              >
-                {trendPoints.map((pt) => {
-                  const salesPct =
-                    pt.salesPaise > 0
-                      ? Math.max(6, Math.round((pt.salesPaise / maxTrendPaise) * 100))
-                      : 0;
-                  const colPct =
-                    pt.collectedPaise > 0
-                      ? Math.max(6, Math.round((pt.collectedPaise / maxTrendPaise) * 100))
-                      : 0;
-                  return (
-                    <div
-                      key={pt.dateKey}
-                      className="flex-1 min-w-[44px] flex flex-col items-center justify-end gap-1 h-full"
-                      title={`${pt.label}: Sales ${formatPaiseToINR(pt.salesPaise)} • Collected ${formatPaiseToINR(pt.collectedPaise)}`}
-                    >
-                      <span className="font-label text-[11px] text-light-on-surface-variant tabular-nums whitespace-nowrap">
-                        {pt.salesPaise > 0 ? formatCompactRupees(pt.salesPaise) : '—'}
-                      </span>
-                      <div className="flex items-end justify-center gap-1 w-full flex-1">
-                        <div
-                          className="w-3 sm:w-4 rounded-t-sm bg-light-primary-container"
-                          style={{ height: `${salesPct}%` }}
-                        />
-                        <div
-                          className="w-3 sm:w-4 rounded-t-sm bg-success"
-                          style={{ height: `${colPct}%` }}
-                        />
-                      </div>
-                      <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums whitespace-nowrap">
-                        {pt.label}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter-md lg:gap-gutter-lg">
+            <ChartCard
+              className="xl:col-span-6"
+              title="Collection Trend"
+              description="Payment-in receipts over time"
+              headingId="acc-col-line-heading"
+              isLoading={analytics.isLoading}
+              error={analytics.error}
+              onRetry={analytics.retry}
+              isEmpty={bucketedSeries.every((b) => b.collectedPaise === 0)}
+              emptyTitle="No collections in this period"
+            >
+              <InteractiveLineChart
+                ariaLabel="Collection trend line chart"
+                labels={bucketedSeries.map((b) => b.label)}
+                series={[
+                  {
+                    key: 'collected',
+                    label: 'Collected',
+                    color: CHART_PALETTE.success,
+                    values: bucketedSeries.map((b) => b.collectedPaise),
+                    fillArea: true,
+                  },
+                ]}
+                valueFormatter={formatPaiseToINR}
+                axisFormatter={formatCompactINR}
+                height={200}
+              />
+            </ChartCard>
+
+            <ChartCard
+              className="xl:col-span-6"
+              title="Sales Returns & Credit Notes"
+              description="Credit adjustments applied against invoices"
+              headingId="acc-returns-line-heading"
+              isLoading={analytics.isLoading}
+              error={analytics.error}
+              onRetry={analytics.retry}
+              isEmpty={bucketedSeries.every((b) => b.returnCreditsPaise === 0)}
+              emptyIcon="assignment_return"
+              emptyTitle="No sales returns in this period"
+            >
+              <InteractiveLineChart
+                ariaLabel="Sales returns and credit note trend"
+                labels={bucketedSeries.map((b) => b.label)}
+                series={[
+                  {
+                    key: 'returns',
+                    label: 'Credit Notes',
+                    color: CHART_PALETTE.warning,
+                    values: bucketedSeries.map((b) => b.returnCreditsPaise),
+                    fillArea: true,
+                  },
+                ]}
+                valueFormatter={formatPaiseToINR}
+                axisFormatter={formatCompactINR}
+                height={200}
+                onPointClick={() => navigate('/returns')}
+              />
+            </ChartCard>
+          </div>
+
+          <ChartCard
+            title="Customer-Wise Outstanding Comparison"
+            description="Top unpaid or partial balances requiring follow-up"
+            headingId="acc-outstanding-cust-heading"
+            isLoading={analytics.isLoading}
+            error={analytics.error}
+            onRetry={analytics.retry}
+            isEmpty={outstandingByCustomer.length === 0}
+            emptyIcon="check_circle"
+            emptyTitle="All customer receivables settled"
+          >
+            <HorizontalBarChart
+              ariaLabel="Customer-wise outstanding receivables"
+              showRank
+              defaultColor={CHART_PALETTE.warning}
+              items={outstandingByCustomer.map((c) => ({
+                id: c.name,
+                label: c.name,
+                subLabel: `${c.count} unpaid invoice(s)`,
+                value: c.amountPaise,
+                displayValue: formatPaiseToINR(c.amountPaise),
+              }))}
+              onItemClick={() => navigate('/collections')}
+            />
+          </ChartCard>
+        </div>
       )}
 
       {/* Recent Invoices & Recent Collections */}

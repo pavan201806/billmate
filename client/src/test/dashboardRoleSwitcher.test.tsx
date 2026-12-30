@@ -291,9 +291,7 @@ describe('Simple Dashboard Role Switcher', () => {
     expect(screen.getByTestId('acc-total-collections')).toHaveTextContent('₹19,000');
     expect(screen.getByTestId('acc-outstanding')).toHaveTextContent('₹4,500');
     expect(screen.getByTestId('acc-pending-invoices')).toHaveTextContent('4');
-    expect(
-      await screen.findByRole('heading', { name: /financial trends \(last 7 days\)/i }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /financial trends/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /recent invoices/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /recent collections/i })).toBeInTheDocument();
     expect(screen.queryByTestId('dash-total-products')).not.toBeInTheDocument();

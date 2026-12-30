@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ChartCard } from '../../../components/charts/ChartCard';
+import {
+  CHART_PALETTE,
+  formatCompactINR,
+  formatCompactQty,
+} from '../../../components/charts/chartFormatters';
+import { HorizontalBarChart } from '../../../components/charts/HorizontalBarChart';
+import { InteractiveLineChart } from '../../../components/charts/InteractiveLineChart';
 import { AlertBanner } from '../../../components/ui/AlertBanner';
 import { extractApiError } from '../../../lib/apiClient';
 import { useAuthStore } from '../../auth/store/useAuthStore';
@@ -10,8 +18,15 @@ import { customersApi } from '../../customers/api/customersApi';
 import type { Customer, CustomerSummaryCounts } from '../../customers/types';
 import { paymentsApi } from '../../payments/api/paymentsApi';
 import type { PaymentRecord } from '../../payments/types';
-import { getTodayDateKey, toDateKeyFromParts } from '../../reports/utils/dateRangeUtils';
+import { DateRangeFilterBar } from '../../reports/components/DateRangeFilterBar';
+import type { TrendGranularity } from '../../reports/types';
+import {
+  buildTimeBuckets,
+  getTodayDateKey,
+  toDateKeyFromParts,
+} from '../../reports/utils/dateRangeUtils';
 import type { DashboardSummaryDTO } from '../api/dashboardApi';
+import { useDashboardAnalytics } from '../hooks/useDashboardAnalytics';
 
 interface NormalSalesDashboardViewProps {
   summary: DashboardSummaryDTO | null;
@@ -29,12 +44,20 @@ const formatIsoDate = (iso: string): string => {
   }
 };
 
+const GRANULARITY_OPTIONS: readonly { key: TrendGranularity; label: string }[] = [
+  { key: 'day', label: 'Daily' },
+  { key: 'week', label: 'Weekly' },
+  { key: 'month', label: 'Monthly' },
+];
+
 export function NormalSalesDashboardView({ summary }: NormalSalesDashboardViewProps) {
+  const navigate = useNavigate();
   const hasPermission = useAuthStore((s) => s.hasPermission);
   const canCreateBill = hasPermission('billing:create');
   const canViewInvoices = hasPermission('billing:view_history');
   const canRecordPayments = hasPermission('payments:record');
   const canViewCustomers = canCreateBill || canRecordPayments || canViewInvoices;
+  const canViewReports = hasPermission('reports:export');
 
   const [todaySummary, setTodaySummary] = useState<BillingHistorySummary | null>(null);
   const [monthSummary, setMonthSummary] = useState<BillingHistorySummary | null>(null);
@@ -44,6 +67,11 @@ export function NormalSalesDashboardView({ summary }: NormalSalesDashboardViewPr
   const [dueCustomers, setDueCustomers] = useState<Customer[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  const analytics = useDashboardAnalytics({
+    defaultPreset: 'last_7_days',
+    includeProducts: true,
+  });
 
   const loadSalesData = useCallback(async () => {
     setIsLoading(true);
@@ -107,6 +135,43 @@ export function NormalSalesDashboardView({ summary }: NormalSalesDashboardViewPr
     void loadSalesData();
   }, [loadSalesData]);
 
+  const bucketedSeries = useMemo(() => {
+    if (!canViewReports) return [];
+    const buckets = buildTimeBuckets(
+      analytics.resolvedRange.from,
+      analytics.resolvedRange.to,
+      analytics.granularity,
+    );
+    const salesMap = new Map((analytics.data.sales?.trend ?? []).map((t) => [t.dateKey, t]));
+    const colMap = new Map((analytics.data.collections?.trend ?? []).map((t) => [t.dateKey, t]));
+
+    return buckets.map((b) => {
+      let netSalesPaise = 0;
+      let collectedPaise = 0;
+      for (const dk of b.dateKeys) {
+        netSalesPaise += salesMap.get(dk)?.netSalesPaise ?? 0;
+        collectedPaise += colMap.get(dk)?.amountPaise ?? 0;
+      }
+      return { label: b.label, netSalesPaise, collectedPaise };
+    });
+  }, [
+    canViewReports,
+    analytics.data.sales,
+    analytics.data.collections,
+    analytics.resolvedRange.from,
+    analytics.resolvedRange.to,
+    analytics.granularity,
+  ]);
+
+  const topProducts = useMemo(
+    () =>
+      [...(analytics.data.products ?? [])]
+        .filter((p) => p.quantitySold > 0)
+        .sort((a, b) => b.quantitySold - a.quantitySold)
+        .slice(0, 6),
+    [analytics.data.products],
+  );
+
   const recentTransactions = useMemo(() => {
     const items: Array<{
       id: string;
@@ -140,6 +205,33 @@ export function NormalSalesDashboardView({ summary }: NormalSalesDashboardViewPr
       .sort((a, b) => new Date(b.dateIso).getTime() - new Date(a.dateIso).getTime())
       .slice(0, 6);
   }, [recentInvoices, recentPayments]);
+
+  const granularityToggle = (
+    <div
+      role="group"
+      aria-label="Sales chart granularity"
+      className="inline-flex rounded border border-light-outline-variant bg-light-surface-container-low p-0.5"
+    >
+      {GRANULARITY_OPTIONS.map((opt) => {
+        const active = analytics.granularity === opt.key;
+        return (
+          <button
+            key={opt.key}
+            type="button"
+            aria-pressed={active}
+            onClick={() => analytics.setGranularity(opt.key)}
+            className={`px-2 py-1 rounded-sm font-label text-label-sm transition-colors ${
+              active
+                ? 'bg-light-surface text-light-primary shadow-sm'
+                : 'text-light-on-surface-variant hover:text-light-on-surface'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg" data-testid="sales-dashboard">
@@ -233,6 +325,190 @@ export function NormalSalesDashboardView({ summary }: NormalSalesDashboardViewPr
           </>
         )}
       </section>
+
+      {/* Sales Visual Analytics (strictly gated by existing backend permissions) */}
+      {canViewReports && (
+        <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
+          <DateRangeFilterBar
+            preset={analytics.preset}
+            customFrom={analytics.customFrom}
+            customTo={analytics.customTo}
+            resolvedRange={analytics.resolvedRange}
+            onPresetChange={analytics.setPreset}
+            onCustomFromChange={analytics.setCustomFrom}
+            onCustomToChange={analytics.setCustomTo}
+          />
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-gutter-md lg:gap-gutter-lg">
+            <ChartCard
+              className="xl:col-span-7"
+              title="Sales Performance"
+              description={`Daily, weekly & monthly billed volume (${analytics.resolvedRange.label})`}
+              headingId="sales-perf-line-heading"
+              legend={[
+                { label: 'Net Sales', color: CHART_PALETTE.primary },
+                ...(canRecordPayments
+                  ? [{ label: 'Collections', color: CHART_PALETTE.success }]
+                  : []),
+              ]}
+              headerRight={granularityToggle}
+              isLoading={analytics.isLoading}
+              error={analytics.error}
+              onRetry={analytics.retry}
+              isEmpty={bucketedSeries.every((b) => b.netSalesPaise === 0 && b.collectedPaise === 0)}
+              emptyTitle="No sales recorded in this period"
+            >
+              <InteractiveLineChart
+                ariaLabel="Sales performance line chart"
+                labels={bucketedSeries.map((b) => b.label)}
+                series={[
+                  {
+                    key: 'sales',
+                    label: 'Net Sales',
+                    color: CHART_PALETTE.primary,
+                    values: bucketedSeries.map((b) => b.netSalesPaise),
+                    fillArea: true,
+                  },
+                  ...(canRecordPayments
+                    ? [
+                        {
+                          key: 'collected',
+                          label: 'Collections',
+                          color: CHART_PALETTE.success,
+                          values: bucketedSeries.map((b) => b.collectedPaise),
+                        },
+                      ]
+                    : []),
+                ]}
+                valueFormatter={formatPaiseToINR}
+                axisFormatter={formatCompactINR}
+              />
+            </ChartCard>
+
+            <ChartCard
+              className="xl:col-span-5"
+              title="Top Selling Products"
+              description="Fastest-moving items by quantity sold"
+              headingId="sales-top-products-heading"
+              isLoading={analytics.isLoading}
+              error={analytics.error}
+              onRetry={analytics.retry}
+              isEmpty={topProducts.length === 0}
+              emptyTitle="No product sales in this period"
+            >
+              <HorizontalBarChart
+                ariaLabel="Top selling products by quantity"
+                showRank
+                defaultColor={CHART_PALETTE.primary}
+                items={topProducts.map((p) => ({
+                  id: p.productId,
+                  label: p.productName,
+                  subLabel: `${p.sku} • ${p.category}`,
+                  value: p.quantitySold,
+                  displayValue: `${formatCompactQty(p.quantitySold)} units`,
+                }))}
+              />
+            </ChartCard>
+          </div>
+        </div>
+      )}
+
+      {/* Beat-Wise Sales Performance (strictly gated by backend returning financials.byBeat) */}
+      {summary?.financials?.byBeat && summary.financials.byBeat.length > 0 && (
+        <section
+          aria-labelledby="sales-beats-heading"
+          className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-hidden"
+        >
+          <div className="px-gutter-md py-3 border-b border-light-outline-variant flex items-center justify-between gap-2">
+            <div>
+              <h2
+                id="sales-beats-heading"
+                className="font-headline text-headline-sm text-light-on-surface"
+              >
+                Beat-Wise Sales Performance
+              </h2>
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                Sales &amp; dues across active beats ({summary.financials.activeBeatCount ?? 0}{' '}
+                active)
+              </p>
+            </div>
+            <Link
+              to="/beats"
+              className="font-label text-label-md text-light-primary hover:underline whitespace-nowrap"
+            >
+              Beat Management
+            </Link>
+          </div>
+
+          <div className="p-gutter-md border-b border-light-outline-variant">
+            <HorizontalBarChart
+              ariaLabel="Beat-wise sales performance chart"
+              defaultColor={CHART_PALETTE.tertiary}
+              items={summary.financials.byBeat.map((b) => ({
+                id: b.beatId ?? 'UNASSIGNED',
+                label: b.beatName,
+                subLabel: `${b.beatCode} • ${b.customerCount} customer(s)`,
+                value: b.netSalesPaise,
+                displayValue: formatPaiseToINR(b.netSalesPaise),
+                secondaryValue: `Due ${formatPaiseToINR(b.outstandingPaise)}`,
+              }))}
+              onItemClick={(item) => {
+                if (item.id !== 'UNASSIGNED') navigate(`/beats/${item.id}`);
+                else navigate('/beats');
+              }}
+            />
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[480px]">
+              <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
+                <tr>
+                  <th className="px-gutter-md py-2 font-label text-label-sm">Beat</th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">
+                    Customers
+                  </th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">
+                    Net Sales
+                  </th>
+                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">
+                    Receivable
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant">
+                {summary.financials.byBeat.map((b) => (
+                  <tr key={b.beatId ?? 'UNASSIGNED'}>
+                    <td className="px-gutter-md py-2">
+                      {b.beatId ? (
+                        <Link
+                          to={`/beats/${b.beatId}`}
+                          className="font-label text-label-md text-light-primary hover:underline"
+                        >
+                          {b.beatName}
+                        </Link>
+                      ) : (
+                        <span className="font-label text-label-md text-light-on-surface">
+                          {b.beatName}
+                        </span>
+                      )}
+                      <span className="ml-2 font-mono text-mono-sm text-light-on-surface-variant">
+                        {b.beatCode}
+                      </span>
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums">{b.customerCount}</td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md">
+                      {formatPaiseToINR(b.netSalesPaise)}
+                    </td>
+                    <td className="px-gutter-md py-2 text-right tabular-nums text-on-warning-container">
+                      {formatPaiseToINR(b.outstandingPaise)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Recent Sales & Outstanding Customer Balances */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-gutter-md lg:gap-gutter-lg">
@@ -364,83 +640,6 @@ export function NormalSalesDashboardView({ summary }: NormalSalesDashboardViewPr
         )}
       </div>
 
-      {/* Beat-Wise Sales Performance (strictly gated by backend returning financials.byBeat) */}
-      {summary?.financials?.byBeat && summary.financials.byBeat.length > 0 && (
-        <section
-          aria-labelledby="sales-beats-heading"
-          className="bg-light-surface border border-light-outline-variant rounded-md shadow-sm overflow-hidden"
-        >
-          <div className="px-gutter-md py-3 border-b border-light-outline-variant flex items-center justify-between gap-2">
-            <div>
-              <h2
-                id="sales-beats-heading"
-                className="font-headline text-headline-sm text-light-on-surface"
-              >
-                Beat-Wise Sales Performance
-              </h2>
-              <p className="font-body text-body-sm text-light-on-surface-variant">
-                Sales &amp; dues across active beats ({summary.financials.activeBeatCount ?? 0}{' '}
-                active)
-              </p>
-            </div>
-            <Link
-              to="/beats"
-              className="font-label text-label-md text-light-primary hover:underline whitespace-nowrap"
-            >
-              Beat Management
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[480px]">
-              <thead className="bg-light-surface-container-low border-b border-light-outline-variant">
-                <tr>
-                  <th className="px-gutter-md py-2 font-label text-label-sm">Beat</th>
-                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">
-                    Customers
-                  </th>
-                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">
-                    Net Sales
-                  </th>
-                  <th className="px-gutter-md py-2 font-label text-label-sm text-right">
-                    Receivable
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-light-outline-variant">
-                {summary.financials.byBeat.map((b) => (
-                  <tr key={b.beatId ?? 'UNASSIGNED'}>
-                    <td className="px-gutter-md py-2">
-                      {b.beatId ? (
-                        <Link
-                          to={`/beats/${b.beatId}`}
-                          className="font-label text-label-md text-light-primary hover:underline"
-                        >
-                          {b.beatName}
-                        </Link>
-                      ) : (
-                        <span className="font-label text-label-md text-light-on-surface">
-                          {b.beatName}
-                        </span>
-                      )}
-                      <span className="ml-2 font-mono text-mono-sm text-light-on-surface-variant">
-                        {b.beatCode}
-                      </span>
-                    </td>
-                    <td className="px-gutter-md py-2 text-right tabular-nums">{b.customerCount}</td>
-                    <td className="px-gutter-md py-2 text-right tabular-nums font-label text-label-md">
-                      {formatPaiseToINR(b.netSalesPaise)}
-                    </td>
-                    <td className="px-gutter-md py-2 text-right tabular-nums text-on-warning-container">
-                      {formatPaiseToINR(b.outstandingPaise)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
-
       {/* Recent Transactions (combined sales + payment-in) */}
       {(canViewInvoices || canRecordPayments) && (
         <section
@@ -516,7 +715,7 @@ export function NormalSalesDashboardView({ summary }: NormalSalesDashboardViewPr
         </section>
       )}
 
-      {/* Sales Quick Actions (no admin/settings/staff/purchase/audit/reports) */}
+      {/* Sales Quick Actions */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
         {canCreateBill && (
           <Link
