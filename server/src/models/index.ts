@@ -3,6 +3,7 @@ export { BEAT_STATUSES, Beat, type BeatStatus, type IBeat } from './Beat';
 export { Business, type IBusiness, type IBusinessSettings } from './Business';
 export { COUNTER_KEYS, Counter, type CounterKey, type ICounter } from './Counter';
 export { CreditAdjustment, type ICreditAdjustment } from './CreditAdjustment';
+export { DemoSeedRecord, type IDemoSeedRecord } from './DemoSeedRecord';
 export {
   CUSTOMER_STATUSES,
   CUSTOMER_TYPES,

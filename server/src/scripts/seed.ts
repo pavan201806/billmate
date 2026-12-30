@@ -1,4 +1,5 @@
 import { connectDatabase, disconnectDatabase } from '../database/mongoose';
+import { runInTransaction } from '../database/transaction';
 import { AuditLog, Business, Role, StaffUser } from '../models';
 import { ROLE_DEFAULT_PERMISSIONS, ROLE_KEYS, ROLE_LABELS } from '../modules/auth/auth.constants';
 import { seedProvisionSchema } from '../modules/auth/auth.schemas';
@@ -40,7 +41,7 @@ const runSeed = async (): Promise<void> => {
     return;
   }
 
-  const connected = await connectDatabase();
+  const connected = await connectDatabase(undefined, { autoIndex: false });
   if (!connected) {
     console.error('MONGODB_URI must be configured in server/.env before running the seed script.');
     process.exitCode = 1;
@@ -48,80 +49,98 @@ const runSeed = async (): Promise<void> => {
   }
 
   try {
-    let business = await Business.findOne({ code: input.businessCode });
-    if (!business) {
-      business = await Business.create({
-        name: input.businessName,
-        code: input.businessCode,
-        email: input.ownerEmail,
-        phone: input.ownerPhone,
-        status: 'ACTIVE',
-      });
-      console.info(`Created business: ${business.name} (${business.code})`);
-    } else {
-      console.info(`Business already exists: ${business.name} (${business.code})`);
-    }
+    await runInTransaction(async (session) => {
+      let business = await Business.findOne({ code: input.businessCode }).session(session);
+      if (!business) {
+        const [createdBiz] = await Business.create(
+          [
+            {
+              name: input.businessName,
+              code: input.businessCode,
+              email: input.ownerEmail,
+              phone: input.ownerPhone,
+              status: 'ACTIVE',
+            },
+          ],
+          { session },
+        );
+        business = createdBiz;
+        console.info(`Created business: ${business.name} (${business.code})`);
+      } else {
+        console.info(`Business already exists: ${business.name} (${business.code})`);
+      }
 
-    let ownerRoleId = null;
-    for (const roleKey of ROLE_KEYS) {
-      const role = await Role.findOneAndUpdate(
-        { businessId: business._id, key: roleKey },
-        {
-          $setOnInsert: {
-            businessId: business._id,
-            key: roleKey,
-            name: ROLE_LABELS[roleKey],
-            defaultPermissions: [...ROLE_DEFAULT_PERMISSIONS[roleKey]],
-            isSystem: true,
+      let ownerRoleId = null;
+      for (const roleKey of ROLE_KEYS) {
+        const role = await Role.findOneAndUpdate(
+          { businessId: business._id, key: roleKey },
+          {
+            $setOnInsert: {
+              businessId: business._id,
+              key: roleKey,
+              name: ROLE_LABELS[roleKey],
+              defaultPermissions: [...ROLE_DEFAULT_PERMISSIONS[roleKey]],
+              isSystem: true,
+            },
           },
-        },
-        { new: true, upsert: true },
+          { new: true, upsert: true, session },
+        );
+
+        if (roleKey === 'OWNER') {
+          ownerRoleId = role._id;
+        }
+      }
+
+      if (!ownerRoleId) {
+        throw new Error('Failed to resolve OWNER role during seed.');
+      }
+
+      const existingOwner = await StaffUser.findOne({
+        businessId: business._id,
+        username: input.ownerUsername,
+      }).session(session);
+
+      if (existingOwner) {
+        console.info(`OWNER user "@${input.ownerUsername}" already exists for ${business.code}.`);
+        return;
+      }
+
+      const passwordHash = await hashPassword(input.ownerPassword);
+      const [ownerUser] = await StaffUser.create(
+        [
+          {
+            businessId: business._id,
+            roleId: ownerRoleId,
+            fullName: input.ownerName,
+            username: input.ownerUsername,
+            email: input.ownerEmail,
+            phone: input.ownerPhone,
+            passwordHash,
+            status: 'ACTIVE',
+            passwordChangedAt: new Date(),
+          },
+        ],
+        { session },
       );
 
-      if (roleKey === 'OWNER') {
-        ownerRoleId = role._id;
-      }
-    }
+      await AuditLog.create(
+        [
+          {
+            businessId: business._id,
+            staffUserId: ownerUser._id,
+            category: 'STAFF',
+            action: 'OWNER_PROVISIONED',
+            entityType: 'StaffUser',
+            entityId: ownerUser._id.toString(),
+            details: `Initial OWNER account (@${ownerUser.username}) provisioned via CLI seed.`,
+            metadata: { source: 'cli_seed' },
+          },
+        ],
+        { session },
+      );
 
-    if (!ownerRoleId) {
-      throw new Error('Failed to resolve OWNER role during seed.');
-    }
-
-    const existingOwner = await StaffUser.findOne({
-      businessId: business._id,
-      username: input.ownerUsername,
+      console.info(`Provisioned OWNER account "@${ownerUser.username}" for ${business.code}.`);
     });
-
-    if (existingOwner) {
-      console.info(`OWNER user "@${input.ownerUsername}" already exists for ${business.code}.`);
-      return;
-    }
-
-    const passwordHash = await hashPassword(input.ownerPassword);
-    const ownerUser = await StaffUser.create({
-      businessId: business._id,
-      roleId: ownerRoleId,
-      fullName: input.ownerName,
-      username: input.ownerUsername,
-      email: input.ownerEmail,
-      phone: input.ownerPhone,
-      passwordHash,
-      status: 'ACTIVE',
-      passwordChangedAt: new Date(),
-    });
-
-    await AuditLog.create({
-      businessId: business._id,
-      staffUserId: ownerUser._id,
-      category: 'STAFF',
-      action: 'OWNER_PROVISIONED',
-      entityType: 'StaffUser',
-      entityId: ownerUser._id.toString(),
-      details: `Initial OWNER account (@${ownerUser.username}) provisioned via CLI seed.`,
-      metadata: { source: 'cli_seed' },
-    });
-
-    console.info(`Provisioned OWNER account "@${ownerUser.username}" for ${business.code}.`);
   } finally {
     await disconnectDatabase();
   }

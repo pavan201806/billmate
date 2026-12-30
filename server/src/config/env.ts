@@ -82,6 +82,9 @@ export const envSchema = z
     COOKIE_DOMAIN: z.string().min(1).optional(),
     TRUST_PROXY: trustProxySchema,
     IDEMPOTENCY_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
+    MAIL_PROVIDER: z.enum(['console', 'resend']).optional(),
+    RESEND_API_KEY: z.string().trim().min(1).optional(),
+    MAIL_FROM: z.string().trim().min(3).optional(),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === 'production') {

@@ -10,6 +10,9 @@
     "lint": "eslint .",
     "test": "node --import tsx --test tests/*.test.ts",
     "seed": "tsx src/scripts/seed.ts",
+    "seed:demo": "tsx src/scripts/seedDemo.ts",
+    "seed:demo:status": "tsx src/scripts/seedDemo.ts --status",
+    "seed:demo:reset": "tsx src/scripts/seedDemo.ts --reset",
     "db:indexes:check": "tsx src/scripts/syncIndexes.ts --check",
     "db:indexes:sync": "tsx src/scripts/syncIndexes.ts --apply"
   },
