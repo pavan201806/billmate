@@ -26,6 +26,11 @@ export interface BusinessRecord {
   name: string;
   code: string;
   status: BusinessStatus;
+  phone?: string;
+  legalName?: string;
+  gstin?: string;
+  address?: string;
+  printerPaperWidth?: '58mm' | '80mm' | 'A4';
 }
 
 export interface RoleRecord {
@@ -170,6 +175,11 @@ const mapBusiness = (doc: IBusiness): BusinessRecord => ({
   name: doc.name,
   code: doc.code,
   status: doc.status,
+  ...(doc.phone ? { phone: doc.phone } : {}),
+  ...(doc.settings?.legalName ? { legalName: doc.settings.legalName } : {}),
+  ...(doc.settings?.gstin ? { gstin: doc.settings.gstin } : {}),
+  ...(doc.settings?.address ? { address: doc.settings.address } : {}),
+  ...(doc.settings?.printerPaperWidth ? { printerPaperWidth: doc.settings.printerPaperWidth } : {}),
 });
 
 const mapRole = (doc: IRole): RoleRecord => ({
